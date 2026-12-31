@@ -13,8 +13,8 @@
   var deletingId = null;
 
   var STUDIOS = {
-    characters: { title: 'Character Studio', icon: '☺', text: 'Design and save cartoon characters.' },
-    scenes: { title: 'Scene Studio', icon: '▦', text: 'Build backgrounds and arrange scenes.' },
+    characters: { title: 'Character Studio', icon: '☺', text: 'Design and save cartoon characters.', ready: true },
+    scenes: { title: 'Scene Studio', icon: '▦', text: 'Build backgrounds and arrange scenes.', ready: true },
     animation: { title: 'Animation Studio', icon: '▶', text: 'Animate scenes on a timeline.' }
   };
 
@@ -109,7 +109,7 @@
 
   function askDelete(project) {
     deletingId = project.id;
-    document.getElementById('delete-text').textContent = '“' + project.name + '” will be permanently removed from this device.';
+    document.getElementById('delete-text').textContent = '“' + project.name + '” with its scenes, story and videos will be permanently removed from this device.';
     document.getElementById('delete-error').textContent = '';
     deleteDialog.showModal();
   }
@@ -119,6 +119,7 @@
     confirmButton.disabled = true;
     try {
       await projects.remove(deletingId);
+      window.CCGenerator.reset();
       deleteDialog.close();
       toast('Project deleted');
       if (location.hash.indexOf('#/project/') === 0) location.hash = '#/projects';
@@ -166,7 +167,7 @@
       return el('li', {}, el('a', { class: 'card studio', href: '#/studio/' + key },
         el('span', { class: 'icon', 'aria-hidden': 'true' }, s.icon),
         el('strong', {}, s.title),
-        el('small', {}, 'Coming in a later phase')));
+        el('small', {}, s.ready ? s.text : 'Coming in a later phase')));
     })));
   }
 
@@ -182,8 +183,9 @@
     var all = await projects.list();
     var recent = all.slice().sort(function (a, b) { return b.lastOpenedAt - a.lastOpenedAt; }).slice(0, 3);
     return [
+      await window.CCGenerator.panel(),
       el('section', { class: 'hero' },
-        el('h1', {}, 'কার্টুন স্টুডিও'),
+        el('h2', {}, 'Cartoon Studio'),
         el('p', { class: 'muted' }, 'Your free 2D cartoon studio, right in the browser.'),
         button('+ New Project', 'primary big', function () { openProjectDialog(); })),
       el('h2', {}, 'Recent Projects'),
@@ -214,8 +216,9 @@
       el('h1', { class: 'project-title' }, p.name),
       el('p', { class: 'muted' }, p.ratio + ' ' + projects.RATIOS[p.ratio] + ' · Modified ' + formatDate(p.updatedAt)),
       el('div', { class: 'stage ' + (p.ratio === '9:16' ? 'tall' : 'wide') },
-        el('span', {}, 'Empty ' + p.ratio + ' canvas')),
-      el('p', { class: 'notice' }, 'Your project is saved. Editing tools arrive in later phases.'),
+        el('span', {}, p.ratio + ' frame')),
+      (await window.CCGenerator.hasStory(p.id)) ? button('🎬 গল্প ও ভিডিও খুলুন', 'primary', function () { window.CCGenerator.open(p.id); }) : null,
+      await window.CCSceneStudio.projectScenes(p.id),
       el('div', { class: 'actions start' },
         button('Rename', '', function () { openProjectDialog(p); }),
         button('Delete', 'danger-text', function () { askDelete(p); }))
@@ -279,11 +282,40 @@
         el('label', { for: 'default-ratio' }, 'Default aspect ratio for new projects'), select),
       el('section', { class: 'card pad' },
         el('h3', {}, 'Storage'),
-        el('p', {}, 'Projects stay on this device, in this browser. Clearing site data deletes them.'),
+        el('p', {}, 'Projects, characters and scenes stay on this device, in this browser. Clearing site data deletes them.'),
         usage, protect),
+      backupSection(),
       el('section', { class: 'card pad' },
-        el('h3', {}, 'About'), el('p', { class: 'muted' }, 'কার্টুন স্টুডিও · Phase 1'))
+        el('h3', {}, 'About'), el('p', { class: 'muted' }, 'Cartoon Studio · Phase 4'))
     ];
+  }
+
+  function backupSection() {
+    var file = el('input', { type: 'file', accept: '.json,application/json', hidden: '', id: 'restore-file' });
+    file.addEventListener('change', async function () {
+      if (!file.files[0]) return;
+      try {
+        var count = await window.CCBackup.restore(await file.files[0].text());
+        window.CCGenerator.reset();
+        toast('Restored ' + count + ' items');
+        render();
+      } catch (err) { toast(storageMessage(err)); }
+      file.value = '';
+    });
+    return el('section', { class: 'card pad' },
+      el('h3', {}, 'Backup / Restore'),
+      el('p', {}, 'Saves projects, characters, scenes, stories and voices into one file. Videos are not included.'),
+      el('div', { class: 'actions start' },
+        button('Download backup', 'primary', async function () {
+          try {
+            var url = URL.createObjectURL(new Blob([await window.CCBackup.exportAll()], { type: 'application/json' }));
+            var a = el('a', { href: url, download: 'cartoon-studio-backup-' + new Date().toISOString().slice(0, 10) + '.json' });
+            document.body.append(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+          } catch (err) { toast(storageMessage(err)); }
+        }),
+        button('Restore from file', '', function () { file.click(); })),
+      file);
   }
 
   /* ---------- router ---------- */
@@ -293,23 +325,28 @@
     var parts = location.hash.replace(/^#\/?/, '').split('/');
     var page = parts[0] || 'home';
     var views = { home: homeView, projects: projectsView, studios: studiosView, settings: settingsView };
-    var tab = { project: 'projects', studio: 'studios' }[page] || (views[page] ? page : 'home');
+    var tab = { project: 'projects', studio: 'studios', character: 'studios', scene: 'studios' }[page] || (views[page] ? page : 'home');
 
     document.querySelectorAll('[data-nav]').forEach(function (a) {
       if (a.dataset.nav === tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
 
+    window.CCGenerator.leave();
     var nodes;
     try {
       if (page === 'project') nodes = await projectView(parts[1]);
+      else if (page === 'studio' && parts[1] === 'characters') nodes = await window.CCStudio.library();
+      else if (page === 'character') nodes = await window.CCStudio.editor(parts[1]);
+      else if (page === 'studio' && parts[1] === 'scenes') nodes = await window.CCSceneStudio.home();
+      else if (page === 'scene') nodes = await window.CCSceneStudio.editor(parts[1]);
       else if (page === 'studio') nodes = await studioView(parts[1]);
       else nodes = await (views[page] || homeView)();
     } catch (err) {
       nodes = [el('h1', {}, 'Storage problem'), el('p', { class: 'notice' }, storageMessage(err)),
         button('Try again', 'primary', render)];
     }
-    if (token === renderToken) view.replaceChildren.apply(view, nodes);
+    if (token === renderToken) view.replaceChildren.apply(view, nodes.filter(Boolean));
   }
 
   window.addEventListener('hashchange', function () {
@@ -318,6 +355,7 @@
     render();
   });
 
+  window.CCUI = { el: el, button: button, toast: toast, storageMessage: storageMessage, render: render };
   render();
 
   if ('serviceWorker' in navigator) {
