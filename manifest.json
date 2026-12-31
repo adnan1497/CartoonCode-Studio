@@ -1,6 +1,6 @@
 {
-  "name": "কার্টুন স্টুডিও",
-  "short_name": "কার্টুন স্টুডিও",
+  "name": "Cartoon Studio",
+  "short_name": "Cartoon Studio",
   "description": "Free 2D cartoon animation studio in the browser.",
   "start_url": "./",
   "scope": "./",

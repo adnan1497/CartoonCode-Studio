@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1524">
-  <title>কার্টুন স্টুডিও</title>
+  <title>Cartoon Studio</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon-192.png">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/mobile.css">
+  <link rel="stylesheet" href="css/character.css">
+  <link rel="stylesheet" href="css/scene.css">
+  <link rel="stylesheet" href="css/generator.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#/">
       <img src="icon-192.png" alt="" width="34" height="34">
-      <span lang="bn">কার্টুন <b>স্টুডিও</b></span>
+      <span>Cartoon <b>Studio</b></span>
     </a>
     <nav class="nav" aria-label="Main">
       <a href="#/" data-nav="home"><span aria-hidden="true">⌂</span>Home</a>
@@ -25,7 +28,7 @@
   </header>
 
   <main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
-  <noscript><p class="notice">কার্টুন স্টুডিও needs JavaScript.</p></noscript>
+  <noscript><p class="notice">Cartoon Studio needs JavaScript.</p></noscript>
 
   <dialog id="project-dialog" aria-labelledby="project-dialog-title">
     <form id="project-form" novalidate>
@@ -59,6 +62,17 @@
 
   <script src="js/storage.js"></script>
   <script src="js/project-manager.js"></script>
+  <script src="js/character-art.js"></script>
+  <script src="js/character-manager.js"></script>
+  <script src="js/character-studio.js"></script>
+  <script src="js/scene-assets.js"></script>
+  <script src="js/scene-renderer.js"></script>
+  <script src="js/scene-manager.js"></script>
+  <script src="js/scene-studio.js"></script>
+  <script src="js/story.js"></script>
+  <script src="js/video.js"></script>
+  <script src="js/generator-ui.js"></script>
+  <script src="js/backup.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

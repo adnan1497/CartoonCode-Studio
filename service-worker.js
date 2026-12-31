@@ -1,10 +1,13 @@
 /* Network first, cache as the offline fallback. Updates show up on the next online load. */
 const PREFIX = 'cartooncode-';
-const CACHE = PREFIX + 'v1'; // raise the number when the file list changes
+const CACHE = PREFIX + 'v5'; // raise the number when the file list changes
 const FILES = [
   './', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png',
   'css/style.css', 'css/mobile.css',
-  'js/storage.js', 'js/project-manager.js', 'js/app.js'
+  'js/storage.js', 'js/project-manager.js', 'js/app.js',
+  'css/character.css', 'js/character-art.js', 'js/character-manager.js', 'js/character-studio.js',
+  'css/scene.css', 'js/scene-assets.js', 'js/scene-renderer.js', 'js/scene-manager.js', 'js/scene-studio.js',
+  'css/generator.css', 'js/story.js', 'js/video.js', 'js/generator-ui.js', 'js/backup.js'
 ];
 
 self.addEventListener('install', event => {
