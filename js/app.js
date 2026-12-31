@@ -356,6 +356,8 @@
   });
 
   window.CCUI = { el: el, button: button, toast: toast, storageMessage: storageMessage, render: render };
+  // Opening the app on an old Settings address starts at Home instead.
+  if (location.hash === '#/settings') history.replaceState(null, '', location.pathname + location.search);
   render();
 
   if ('serviceWorker' in navigator) {
