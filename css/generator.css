@@ -1,0 +1,13 @@
+.generator { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin-bottom: 20px; }
+.generator textarea { min-height: 190px; }
+.generator .actions { margin: 10px 0; }
+.generator details { margin-bottom: 10px; }
+.generator summary { min-height: 44px; cursor: pointer; color: var(--blue); }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+label.check { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+label.check input { width: 22px; height: 22px; accent-color: var(--blue); }
+.line { background: var(--surface-2); }
+.line p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.generator audio, .generator video { width: 100%; }
+.generator video { max-height: 320px; background: #000; border-radius: 10px; }
+.render-canvas { display: block; margin: 10px auto; max-width: 100%; max-height: 60vh; border-radius: 10px; }
