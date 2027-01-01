@@ -65,6 +65,49 @@
     return new Promise(function (resolve, reject) { c.toBlob(function (b) { if (b) resolve(b); else reject(new Error('Picture could not be read')); }, 'image/jpeg', 0.9); });
   }
 
+  /* Cut a character out of a plain one-colour background, and trim the empty space around it. */
+  async function cutOut(file) {
+    var image = await createImageBitmap(file);
+    var k = Math.min(1, 1400 / Math.max(image.width, image.height));
+    var c = document.createElement('canvas');
+    c.width = Math.round(image.width * k); c.height = Math.round(image.height * k);
+    var ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0, c.width, c.height);
+    image.close();
+    var W = c.width, H = c.height, pixels = ctx.getImageData(0, 0, W, H), d = pixels.data;
+    if (d[3] > 10) { // not already transparent: remove everything like the corner colour that touches an edge
+      var base = [d[0], d[1], d[2]], stack = [], seen = new Uint8Array(W * H);
+      var push = function (p) { if (!seen[p]) { seen[p] = 1; stack.push(p); } };
+      for (var x = 0; x < W; x++) { push(x); push((H - 1) * W + x); }
+      for (var y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
+      if (base[1] > base[0] + 60 && base[1] > base[2] + 60) { // green screen: also clear the gaps between arms and legs
+        for (var g = 0; g < W * H; g++) if (d[g * 4 + 1] > d[g * 4] + 60 && d[g * 4 + 1] > d[g * 4 + 2] + 60) d[g * 4 + 3] = 0;
+        stack.length = 0;
+      }
+      while (stack.length) {
+        var p = stack.pop(), o = p * 4;
+        if (Math.abs(d[o] - base[0]) + Math.abs(d[o + 1] - base[1]) + Math.abs(d[o + 2] - base[2]) > 70) continue;
+        d[o + 3] = 0;
+        if (p % W) push(p - 1);
+        if (p % W < W - 1) push(p + 1);
+        if (p >= W) push(p - W);
+        if (p < W * (H - 1)) push(p + W);
+      }
+      ctx.putImageData(pixels, 0, 0);
+    }
+    var left = W, top = H, right = -1, bottom = -1;
+    for (var i = 0; i < W * H; i++) {
+      if (d[i * 4 + 3] < 20) continue;
+      var px = i % W, py = (i - px) / W;
+      left = Math.min(left, px); right = Math.max(right, px); top = Math.min(top, py); bottom = Math.max(bottom, py);
+    }
+    if (right < 0) { var e = new Error('ছবিতে চরিত্র পাওয়া গেল না।'); e.name = 'ValidationError'; throw e; }
+    var out = document.createElement('canvas');
+    out.width = right - left + 1; out.height = bottom - top + 1;
+    out.getContext('2d').drawImage(c, left, top, out.width, out.height, 0, 0, out.width, out.height);
+    return new Promise(function (resolve, reject) { out.toBlob(function (b) { if (b) resolve(b); else reject(new Error('Picture could not be read')); }, 'image/png'); });
+  }
+
   function el() { return root.CCUI.el.apply(null, arguments); }
   function btn(l, c, f, a) { return root.CCUI.button(l, c, f, a); }
   function toast(m) { root.CCUI.toast(m); }
@@ -72,7 +115,7 @@
   function url(blob) { var u = URL.createObjectURL(blob); urls.push(u); return u; }
   function fail(err) { console.error(err); toast(err && err.name === 'ValidationError' ? err.message : root.CCUI.storageMessage(err)); }
 
-  function fresh() { return { id: null, projectId: null, text: '', cast: {}, ratio: '9:16', style: '2d', seconds: 20, format: 'webm', effects: true, music: true }; }
+  function fresh() { return { id: null, projectId: null, text: '', cast: {}, ratio: '9:16', style: '2d', seconds: 20, format: 'webm', effects: true, music: true, subtitles: false, animals: false }; }
 
   async function allStories() { return (await storage.getAll('animations')).filter(function (r) { return r.kind === 'story'; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; }); }
   async function allVideos() { return (await storage.getAll('animations')).filter(function (r) { return r.kind === 'video'; }).sort(function (a, b) { return b.createdAt - a.createdAt; }); }
@@ -174,6 +217,198 @@
       return map;
     }
 
+    /* Three taps: the face (to enlarge it), then the two corners of the lips. A moving preview shows the result. */
+    async function mouthPicker(holder, record, speaker) {
+      try {
+        var image = await createImageBitmap(record.blob);
+        var view = el('canvas', { class: 'mouth-pick', style: 'width:100%;height:auto;touch-action:manipulation' });
+        var zoomed = el('canvas', { class: 'mouth-preview', width: '320', height: '240', style: 'width:100%;max-width:320px;height:auto' });
+        var hint = el('p', { class: 'mouth-hint' });
+        var k = Math.min(1, 900 / image.width);
+        view.width = Math.round(image.width * k); view.height = Math.round(image.height * k);
+        var spot = (record.mouths || {})[speaker] || null, near = null, first = null, Z = 4;
+        function draw() {
+          var c = view.getContext('2d');
+          c.setTransform(1, 0, 0, 1, 0, 0);
+          if (near) { var s = view.width / image.width * Z; c.setTransform(s, 0, 0, s, -near.x * image.width * s, -near.y * image.height * s); }
+          else c.scale(view.width / image.width, view.height / image.height);
+          c.drawImage(image, 0, 0);
+          if (first) { c.fillStyle = '#22d3ee'; c.beginPath(); c.arc(first.x * image.width, first.y * image.height, image.width * 0.004, 0, 7); c.fill(); }
+          hint.textContent = !near ? '১) ' + speaker + '-এর মুখের ওপর ছুঁয়ে দিন (ছবি বড় হবে)।'
+            : !first ? '২) ঠোঁটের বাম কোণে ছুঁয়ে দিন।' : '৩) এবার ঠোঁটের ডান কোণে ছুঁয়ে দিন।';
+        }
+        view.addEventListener('click', async function (e) {
+          var box = view.getBoundingClientRect();
+          var u = (e.clientX - box.left) / box.width, v = (e.clientY - box.top) / box.height;
+          if (!near) {
+            near = { x: Math.min(1 - 1 / Z, Math.max(0, u - 0.5 / Z)), y: Math.min(1 - 1 / Z, Math.max(0, v - 0.5 / Z)) };
+          } else {
+            var at = { x: near.x + u / Z, y: near.y + v / Z };
+            if (!first) first = at;
+            else {
+              var l = first.x < at.x ? first : at, r = l === first ? at : first;
+              var dx = (r.x - l.x) * image.width, dy = (r.y - l.y) * image.height;
+              if (Math.hypot(dx, dy) >= 4) {
+                spot = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2, w: Math.hypot(dx, dy) / image.width, a: Math.atan2(dy, dx) };
+                record.mouths = record.mouths || {};
+                record.mouths[speaker] = spot;
+                try { await storage.put('animations', record); toast('মুখ ঠিক হলো।'); } catch (err) { fail(err); }
+              }
+              near = first = null;
+            }
+          }
+          draw();
+        });
+        holder.replaceChildren(hint, view, zoomed, el('div', { class: 'actions start' },
+          btn('আবার করুন', '', function () { near = first = null; draw(); }),
+          btn('হয়ে গেছে', 'primary', function () { showLines(); })));
+        draw();
+        var z = zoomed.getContext('2d'), began = performance.now();
+        (function move(now) {
+          if (!zoomed.isConnected) { image.close(); return; }
+          z.setTransform(1, 0, 0, 1, 0, 0); z.clearRect(0, 0, zoomed.width, zoomed.height);
+          if (spot) {
+            var scale = zoomed.width / (spot.w * image.width * 3.5);
+            z.setTransform(scale, 0, 0, scale, zoomed.width / 2 - spot.x * image.width * scale, zoomed.height / 2 - spot.y * image.height * scale);
+            z.drawImage(image, 0, 0);
+            video.mouth(z, image, spot, Math.abs(Math.sin((now - began) / 140)));
+          }
+          root.requestAnimationFrame(move);
+        })(began);
+      } catch (err) { fail(err); }
+    }
+
+    async function puppets() {
+      var all = state.id ? (await storage.getAll('animations')).filter(function (r) { return r.kind === 'puppet' && r.storyId === state.id; }) : [];
+      return { background: all.find(function (r) { return r.role === 'background'; }), chars: all.filter(function (r) { return r.role === 'char'; }) };
+    }
+
+    /* Tap the face (to enlarge it), then the middle of each eye. */
+    async function eyePicker(holder, record) {
+      try {
+        var image = await createImageBitmap(record.blob);
+        var view = el('canvas', { class: 'eye-pick', style: 'width:100%;height:auto;touch-action:manipulation;background:#334155' });
+        var hint = el('p', {});
+        var k = Math.min(1, 900 / image.width);
+        view.width = Math.round(image.width * k); view.height = Math.round(image.height * k);
+        var near = null, points = [], Z = 3;
+        function draw() {
+          var c = view.getContext('2d');
+          c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, view.width, view.height);
+          var s = view.width / image.width * (near ? Z : 1);
+          c.setTransform(s, 0, 0, s, near ? -near.x * image.width * s : 0, near ? -near.y * image.height * s : 0);
+          c.drawImage(image, 0, 0);
+          hint.textContent = !near ? '১) মুখের ওপর ছুঁয়ে দিন (ছবি বড় হবে)।' : points.length ? '৩) অন্য চোখের মাঝখানে ছুঁয়ে দিন।' : '২) এক চোখের মাঝখানে ছুঁয়ে দিন।';
+        }
+        view.addEventListener('click', async function (e) {
+          var box = view.getBoundingClientRect();
+          var u = (e.clientX - box.left) / box.width, v = (e.clientY - box.top) / box.height;
+          if (!near) near = { x: Math.min(1 - 1 / Z, Math.max(0, u - 0.5 / Z)), y: Math.min(1 - 1 / Z, Math.max(0, v - 0.5 / Z)) };
+          else {
+            points.push({ x: near.x + u / Z, y: near.y + v / Z });
+            if (points.length === 2) {
+              var r = Math.hypot((points[1].x - points[0].x) * image.width, (points[1].y - points[0].y) * image.height) * 0.28 / image.width;
+              var probe = document.createElement('canvas'); probe.width = probe.height = 1;
+              var p = probe.getContext('2d', { willReadFrequently: true });
+              var colors = points.map(function (pt) { // skin colour just below the eye
+                p.drawImage(image, pt.x * image.width, pt.y * image.height + r * image.width * 1.7, 1, 1, 0, 0, 1, 1);
+                var d = p.getImageData(0, 0, 1, 1).data;
+                return 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')';
+              });
+              record.eyes = { points: points, r: r, colors: colors };
+              try { await storage.put('animations', record); toast('চোখ ঠিক হলো।'); } catch (err) { fail(err); }
+              image.close(); showLines(); return;
+            }
+          }
+          draw();
+        });
+        holder.replaceChildren(hint, view);
+        draw();
+      } catch (err) { fail(err); }
+    }
+
+    /* Tap the two ends of each arm and leg: first the joint, then the hand or foot. */
+    var LIMBS = [['armL', 'বাম পাশের হাতের কাঁধ', 'বাম পাশের হাতের কব্জি'], ['armR', 'ডান পাশের হাতের কাঁধ', 'ডান পাশের হাতের কব্জি'],
+      ['legL', 'বাম পাশের পায়ের কোমর', 'বাম পাশের পায়ের পাতা'], ['legR', 'ডান পাশের পায়ের কোমর', 'ডান পাশের পায়ের পাতা']];
+    async function limbPicker(holder, record) {
+      try {
+        var image = await createImageBitmap(record.blob);
+        var view = el('canvas', { class: 'limb-pick', style: 'width:100%;height:auto;touch-action:manipulation;background:#334155' });
+        var hint = el('p', {});
+        var k = Math.min(1, 900 / image.width);
+        view.width = Math.round(image.width * k); view.height = Math.round(image.height * k);
+        var points = [];
+        function draw() {
+          var c = view.getContext('2d');
+          c.clearRect(0, 0, view.width, view.height); c.drawImage(image, 0, 0, view.width, view.height);
+          c.strokeStyle = c.fillStyle = '#22d3ee'; c.lineWidth = 4;
+          points.forEach(function (p, i) {
+            c.beginPath(); c.arc(p.x * view.width, p.y * view.height, 6, 0, 7); c.fill();
+            if (i % 2) { c.beginPath(); c.moveTo(points[i - 1].x * view.width, points[i - 1].y * view.height); c.lineTo(p.x * view.width, p.y * view.height); c.stroke(); }
+          });
+          var limb = LIMBS[Math.floor(points.length / 2)];
+          if (limb) hint.textContent = (points.length + 1) + '/৮: ' + limb[1 + points.length % 2] + 'য় ছুঁয়ে দিন।';
+        }
+        async function keep() {
+          var limbs = {};
+          for (var i = 0; i + 1 < points.length; i += 2) limbs[LIMBS[i / 2][0]] = { a: points[i], b: points[i + 1] };
+          if (!Object.keys(limbs).length) return;
+          record.limbs = limbs;
+          try { await storage.put('animations', record); toast('হাত-পা ঠিক হলো।'); } catch (err) { fail(err); }
+          image.close(); showLines();
+        }
+        view.addEventListener('click', function (e) {
+          if (points.length >= 8) return;
+          var box = view.getBoundingClientRect();
+          points.push({ x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height });
+          draw();
+          if (points.length === 8) keep();
+        });
+        holder.replaceChildren(hint, view, el('div', { class: 'actions start' },
+          btn('আবার করুন', '', function () { points = []; draw(); }),
+          btn('শুধু হাত হলেই চলবে, রাখুন', '', keep)));
+        draw();
+      } catch (err) { fail(err); }
+    }
+
+    /* The puppet section: one background and one cut-out picture for each character. */
+    function puppetSection(plan, set) {
+      var box = el('div', { class: 'card pad', id: 'puppet' }, el('h3', {}, '🎭 পুতুল অ্যানিমেশন (সবচেয়ে ভালো)'),
+        el('p', { class: 'muted' }, 'একটা ব্যাকগ্রাউন্ড ছবি, আর প্রতিটা চরিত্রের আলাদা পূর্ণ শরীরের ছবি (পেছনে গাঢ় সবুজ রং হলে সবচেয়ে ভালো) দিন। হাত শরীর থেকে ফাঁক করে রাখা ছবি হলে হাত সুন্দর নড়ে। দুজন এক ফ্রেমে কথা বলবে।'));
+      function choose(label, id, done) {
+        var input = el('input', { type: 'file', accept: 'image/*', hidden: '', id: id });
+        input.addEventListener('change', async function () {
+          if (!input.files[0]) return;
+          try { await done(input.files[0]); showLines(); } catch (err) { fail(err); }
+        });
+        return [btn(label, '', function () { input.click(); }), input];
+      }
+      function put(role, name, blob, old) {
+        return storage.put('animations', { id: old ? old.id : newId('puppet'), kind: 'puppet', role: role, name: name, projectId: state.projectId, storyId: state.id, blob: blob, createdAt: Date.now() });
+      }
+      var back = el('div', { class: 'actions start' });
+      back.append.apply(back, choose('🏡 ব্যাকগ্রাউন্ড দিন', 'puppet-bg', async function (f) { await put('background', '', await shrink(f), set.background); }));
+      if (set.background) box.append(el('img', { src: url(set.background.blob), alt: 'ব্যাকগ্রাউন্ড', style: 'max-width:100%;max-height:140px' }));
+      box.append(back);
+      plan.cast.forEach(function (member, i) {
+        var old = set.chars.find(function (r) { return r.name === member.name; });
+        var tools = el('div', { class: 'actions start' });
+        tools.append.apply(tools, choose('🧍 ' + member.name + '-এর ছবি', 'puppet-char-' + i, async function (f) { await put('char', member.name, await cutOut(f), old); }));
+        var holder = el('div', {});
+        if (old) {
+          box.append(el('img', { src: url(old.blob), alt: member.name, class: 'puppet-img', style: 'max-height:140px;background:#334155' + (old.flip ? ';transform:scaleX(-1)' : '') }));
+          tools.append(
+            btn((old.mouths || {})[member.name] ? '👄 মুখ ✓' : '👄 মুখ দেখান', '', function () { mouthPicker(holder, old, member.name); }, 'পুতুলের মুখ: ' + member.name),
+            btn(old.eyes ? '👁 চোখ ✓' : '👁 চোখ দেখান', '', function () { eyePicker(holder, old); }, 'পুতুলের চোখ: ' + member.name),
+            btn(old.limbs ? '💪 হাত-পা ✓' : '💪 হাত-পা দেখান', '', function () { limbPicker(holder, old); }, 'পুতুলের হাত-পা: ' + member.name),
+            btn('⇋ উল্টান', '', async function () { try { old.flip = !old.flip; await storage.put('animations', old); showLines(); } catch (err) { fail(err); } }),
+            btn('সরান', 'danger-text', async function () { try { await storage.remove('animations', old.id); showLines(); } catch (err) { fail(err); } }));
+        }
+        box.append(tools, holder);
+      });
+      return box;
+    }
+
     async function showLines() {
       try {
         await saveStory();
@@ -194,7 +429,11 @@
           lines.append(el('div', { class: 'cast' }, el('label', { for: 'cast-' + i }, member.name), pick));
         });
         lines.append(el('h3', {}, 'কণ্ঠ ও ছবি'), el('p', { class: 'muted' }, 'লাইনটি রেকর্ড করুন, তারপর মেয়ে বা ছেলের কণ্ঠ বেছে নিন। চাইলে 🖼️ ছবি দিন: সেই ছবি পরের ছবি না আসা পর্যন্ত থাকবে।'));
+        lines.append(puppetSection(plan, await puppets()));
+        var shown = plan.beats.map(function (b) { return shots[b.key]; }).find(Boolean);
         plan.beats.forEach(function (b) {
+          shown = shots[b.key] || shown;
+          var used = shown;
           var row = el('div', { class: 'line card pad' }, el('p', {}, (b.speaker ? b.speaker : 'বর্ণনা / Narrator') + ': ' + b.text));
           var rec = btn('🎤 রেকর্ড', '', function () { toggleRecord(b.key, rec, showLines); }, 'Record: ' + b.text);
           var file = el('input', { type: 'file', accept: 'audio/*', hidden: '' });
@@ -230,10 +469,121 @@
             row.append(el('img', { src: url(shot.blob), alt: 'এই লাইনের ছবি', style: 'max-width:100%;max-height:160px' }));
             tools.append(btn('ছবি মুছুন', 'danger-text', async function () { try { await storage.remove('animations', shot.id); showLines(); } catch (err) { fail(err); } }));
           }
+          if (used && b.speaker) {
+            var set = (used.mouths || {})[b.speaker];
+            var holder = el('div', {});
+            tools.append(btn(set ? '👄 মুখ ঠিক আছে ✓ (বদলান)' : '👄 মুখ দেখান', set ? '' : 'primary', function () { mouthPicker(holder, used, b.speaker); }, 'মুখ: ' + b.text));
+            row.append(holder);
+          }
           row.append(tools);
           lines.append(row);
         });
       } catch (err) { fail(err); }
+    }
+
+    /* Everything needed to draw and voice the story. */
+    async function build() {
+      var have = await clips(), seconds = {}, buffers = {};
+      var loudness = {};
+      var audio = new (root.AudioContext || root.webkitAudioContext)();
+      try {
+        for (var key in have) {
+          var raw = await audio.decodeAudioData(await have[key].blob.arrayBuffer());
+          buffers[key] = await changeVoice(raw, (VOICES[have[key].voice] || VOICES.normal)[1]);
+          seconds[key] = buffers[key].duration;
+          loudness[key] = video.levels(buffers[key]);
+        }
+      } finally { audio.close(); }
+      var plan = story.plan(state.text, state.seconds, seconds);
+      if (!plan.beats.length) { var empty = new Error('গল্পে কোনো বাক্য পাওয়া যায়নি।'); empty.name = 'ValidationError'; throw empty; }
+      if (plan.duration > 90) { var long = new Error('ভিডিও ৯০ সেকেন্ডের বেশি হচ্ছে। গল্প ছোট করুন।'); long.name = 'ValidationError'; throw long; }
+      var saved = await root.CCCharacters.list(), people = {};
+      plan.cast.forEach(function (m) { var c = lookCharacter((state.cast || {})[m.name], saved); if (c) people[m.name] = c; });
+      var kit = await video.prepare(plan, Object.assign({}, state, { people: people }));
+      var shots = await pictures(), loaded = {};
+      for (var at in shots) loaded[at] = { image: await createImageBitmap(shots[at].blob), mouths: shots[at].mouths };
+      kit.pictures = loaded;
+      kit.levels = loudness;
+      var set = await puppets(), chars = [];
+      for (var n = 0; n < plan.cast.length; n++) {
+        var made = set.chars.find(function (r) { return r.name === plan.cast[n].name; });
+        if (made) chars.push({ name: made.name, image: await createImageBitmap(made.blob), mouths: made.mouths, eyes: made.eyes, flip: made.flip, limbs: made.limbs });
+      }
+      if (set.background && chars.length) kit.puppet = { background: await createImageBitmap(set.background.blob), chars: chars };
+      return { plan: plan, kit: kit, buffers: buffers, clips: have };
+    }
+
+    /* Play the film full screen with the phone's own voices, for the phone's screen recorder.
+       A line that has a recording uses the recording instead. */
+    var VOICE_PITCH = { boy: 0.75, girl: 1.35, cat: 1.7, dog: 0.6 };
+    async function playLive() {
+      if (job) return;
+      stopRecording();
+      try {
+        var synth = root.speechSynthesis;
+        if (!synth) { toast('এই ব্রাউজারে ফোনের কণ্ঠ পাওয়া যায় না। Chrome ব্যবহার করুন।'); return; }
+        status.textContent = 'তৈরি হচ্ছে…';
+        await saveStory();
+        var film = await build(), plan = film.plan, kit = film.kit;
+        status.textContent = '';
+        var screen = el('canvas', { width: String(kit.W), height: String(kit.H), style: 'max-width:100%;max-height:100%' });
+        var overlay = el('div', { id: 'live', style: 'position:fixed;inset:0;z-index:1000;background:#000;display:flex;align-items:center;justify-content:center;flex-direction:column' });
+        var stopped = false, timer = null, player = null;
+        function close() { stopped = true; clearInterval(timer); synth.cancel(); if (player) player.pause(); overlay.remove(); }
+        var start = btn('▶ শুরু', 'primary big', run);
+        var help = el('p', { style: 'color:#fff;padding:0 16px;text-align:center' }, 'আগে ফোনের স্ক্রিন রেকর্ডার চালু করুন (সাউন্ড: মিডিয়া/ডিভাইস), তারপর ▶ শুরু চাপুন।');
+        var shut = btn('বন্ধ', '', close);
+        var bar = el('div', { style: 'position:absolute;bottom:12px;left:0;right:0;text-align:center' }, help, start, shut);
+        overlay.append(screen, bar);
+        document.body.append(overlay);
+        var ctx = screen.getContext('2d');
+        kit.live = { clock: 0, speaking: false };
+        video.frame(ctx, plan, kit, 0);
+        function say(beat) { // resolves when the line has been said
+          var clip = film.clips[beat.key];
+          return new Promise(function (resolve) {
+            var done = false, guard = null;
+            function end() { if (done) return; done = true; clearTimeout(guard); kit.live.speaking = false; resolve(); }
+            guard = setTimeout(end, 15000);
+            if (clip) {
+              player = new Audio(url(clip.blob)); player.preservesPitch = false; player.playbackRate = (VOICES[clip.voice] || VOICES.normal)[1];
+              player.onplaying = function () { kit.live.speaking = !!beat.speaker; };
+              player.onended = player.onerror = end;
+              player.play().catch(end);
+              return;
+            }
+            if (!beat.speaker) { setTimeout(end, 300); return; }
+            var line = new SpeechSynthesisUtterance(beat.text), lang = /[\u0980-\u09FF]/.test(beat.text) ? 'bn' : 'en';
+            var voice = synth.getVoices().find(function (v) { return v.lang.toLowerCase().indexOf(lang) === 0; });
+            if (voice) line.voice = voice;
+            line.lang = voice ? voice.lang : lang === 'bn' ? 'bn-BD' : 'en-US';
+            var member = plan.cast.find(function (m) { return m.name === beat.speaker; });
+            line.pitch = VOICE_PITCH[member && member.type] || 1;
+            line.onstart = function () { kit.live.speaking = true; };
+            line.onend = line.onerror = end;
+            synth.speak(line);
+          });
+        }
+        async function run() {
+          bar.hidden = true;
+          setTimeout(function () { overlay.addEventListener('click', close); }, 0); // tap anywhere to leave
+          synth.cancel();
+          var at = 0, beatStart = 0, began = performance.now(), entered = performance.now(), current = 0;
+          timer = setInterval(function () {
+            kit.live.clock = (performance.now() - began) / 1000;
+            var inBeat = Math.min((performance.now() - entered) / 1000, plan.beats[current].duration - 0.02);
+            video.frame(ctx, plan, kit, beatStart + inBeat);
+          }, 1000 / 30);
+          for (var i = 0; i < plan.beats.length && !stopped; i++) {
+            current = i; beatStart = at; entered = performance.now();
+            await say(plan.beats[i]);
+            var rest = plan.beats[i].speaker ? 350 : plan.beats[i].duration * 1000;
+            await new Promise(function (resolve) { setTimeout(resolve, rest); });
+            at += plan.beats[i].duration;
+          }
+          if (!stopped) setTimeout(function () { clearInterval(timer); bar.hidden = false; help.textContent = 'শেষ। স্ক্রিন রেকর্ডার বন্ধ করুন।'; start.hidden = true; }, 800);
+        }
+      } catch (err) { status.textContent = err.name === 'ValidationError' ? err.message : 'চালানো গেল না: ' + root.CCUI.storageMessage(err); }
     }
 
     async function generate() {
@@ -246,25 +596,7 @@
         if (!video.formats()[state.format]) throw new Error('UNSUPPORTED');
         status.textContent = 'গল্প বিশ্লেষণ হচ্ছে…';
         await saveStory();
-        var have = await clips(), seconds = {}, buffers = {};
-        var audio = new (root.AudioContext || root.webkitAudioContext)();
-        try {
-          for (var key in have) {
-            var raw = await audio.decodeAudioData(await have[key].blob.arrayBuffer());
-            buffers[key] = await changeVoice(raw, (VOICES[have[key].voice] || VOICES.normal)[1]);
-            seconds[key] = buffers[key].duration;
-          }
-        } finally { audio.close(); }
-        var plan = story.plan(state.text, state.seconds, seconds);
-        if (!plan.beats.length) { var empty = new Error('গল্পে কোনো বাক্য পাওয়া যায়নি।'); empty.name = 'ValidationError'; throw empty; }
-        if (plan.duration > 90) { var long = new Error('ভিডিও ৯০ সেকেন্ডের বেশি হচ্ছে। গল্প ছোট করুন।'); long.name = 'ValidationError'; throw long; }
-        status.textContent = 'চরিত্র ও দৃশ্য তৈরি হচ্ছে…';
-        var saved = await root.CCCharacters.list(), people = {};
-        plan.cast.forEach(function (m) { var c = lookCharacter((state.cast || {})[m.name], saved); if (c) people[m.name] = c; });
-        var kit = await video.prepare(plan, Object.assign({}, state, { people: people }));
-        var shots = await pictures(), loaded = {};
-        for (var at in shots) loaded[at] = await createImageBitmap(shots[at].blob);
-        kit.pictures = loaded;
+        var film = await build(), plan = film.plan, kit = film.kit, buffers = film.buffers;
         if (controller.signal.aborted) throw new Error('CANCELLED');
         canvas.width = kit.W; canvas.height = kit.H; canvas.hidden = false;
         canvas.scrollIntoView({ block: 'center' });
@@ -319,7 +651,7 @@
       pick.addEventListener('change', function () {
         var found = STORIES.find(function (s) { return s[0] === pick.value; });
         if (!found) return;
-        state = Object.assign(fresh(), { ratio: state.ratio, style: state.style, seconds: 30, format: state.format, effects: state.effects, music: state.music, text: found[2] });
+        state = Object.assign(fresh(), { ratio: state.ratio, style: state.style, seconds: 30, format: state.format, effects: state.effects, music: state.music, subtitles: state.subtitles, animals: state.animals, text: found[2] });
         UI.render();
       });
       return el('div', {}, el('label', { for: 'ready-story' }, 'তৈরি গল্প'), pick);
@@ -338,10 +670,10 @@
       el('div', { class: 'options' },
         select('style', 'Video style', [['2d', '2D Cartoon'], ['3d', '3D-style (ছায়া ও গভীরতা)']]),
         select('ratio', 'Aspect ratio', [['9:16', '9:16 Vertical'], ['16:9', '16:9 Landscape']]),
-        select('seconds', 'Duration', [[15, '15 সেকেন্ড'], [20, '20 সেকেন্ড'], [30, '30 সেকেন্ড']]),
+        select('seconds', 'Duration', [[15, '15 সেকেন্ড'], [20, '20 সেকেন্ড'], [25, '25 সেকেন্ড'], [30, '30 সেকেন্ড']]),
         select('format', 'File type', formatList.length ? formatList : [['webm', 'Not supported']])),
-      check('effects', 'Sound effects'), check('music', 'Background music'),
-      el('div', { class: 'actions start' }, btn('👥 চরিত্র ও কণ্ঠ', '', showLines), go, cancel),
+      check('effects', 'Sound effects'), check('music', 'Background music'), check('subtitles', 'ভিডিওতে লেখা দেখাও'), check('animals', '🐔 হাঁস-মুরগি (পুতুল অ্যানিমেশনে)'),
+      el('div', { class: 'actions start' }, btn('👥 চরিত্র ও কণ্ঠ', '', showLines), go, cancel, btn('🔊 ফোনের কণ্ঠে চালান', '', playLive)),
       lines, status, progress, canvas,
       el('h2', {}, 'My Videos'), videos);
     await showVideos();
