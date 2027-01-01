@@ -85,7 +85,10 @@
     var size = renderer.size(options.ratio), shaded = options.style === '3d';
     var W = size.w, H = size.h, library = await root.CCCharacters.list();
     var backgrounds = {}, propImages = {}, sprites = {}, people = {};
-    for (var i = 0; i < plan.cast.length; i++) people[plan.cast[i].name] = castCharacter(plan.cast[i], i, library);
+    for (var i = 0; i < plan.cast.length; i++) {
+      var member = plan.cast[i];
+      people[member.name] = (options.people && options.people[member.name]) || castCharacter(member, i, library);
+    }
     for (var s = 0; s < plan.scenes.length; s++) {
       var scene = plan.scenes[s];
       if (!backgrounds[scene.background]) backgrounds[scene.background] = await load(assets.backgroundSvg(scene.background, W, H));
@@ -134,34 +137,108 @@
     return null;
   }
 
+  var NO_MIRROR = ['school', 'shop', 'restaurant', 'classroom']; // these have writing on them
+  var OUTDOOR = ['park', 'playground', 'village', 'city', 'school', 'forest', 'beach', 'market'];
+
+  /* Which camera shot a line gets, like a film editor: start wide, then move closer to whoever speaks. */
+  function shot(scene, beat, tall) {
+    var i = scene.beats.indexOf(beat);
+    if (beat.action === 'jumping' || beat.action === 'running' || beat.action === 'walking') return { zoom: 1, who: null };
+    if (i === 0 && !beat.speaker) return { zoom: 1, who: null };
+    var who = beat.subjects[0];
+    // With two people on a tall screen, go close enough that the other one is not cut in half.
+    if (beat.speaker) return { zoom: i % 3 === 2 ? 1.25 : tall && scene.cast.length === 2 ? 1.85 : 1.6, who: who };
+    return { zoom: i % 2 ? 1.3 : 1, who: who };
+  }
+
+  /* Small moving things that make outdoor places feel alive. */
+  function life(ctx, kit, t, place) {
+    if (OUTDOOR.indexOf(place) < 0) return;
+    var W = kit.W, H = kit.H, u = Math.min(W, H) / 720;
+    ctx.strokeStyle = '#3b3550'; ctx.lineWidth = 4 * u; ctx.lineCap = 'round';
+    [0, 1, 2].forEach(function (i) { // birds
+      var x = ((t * 60 * u + i * 90 * u) % (W * 1.3)) - W * 0.15, y = H * 0.2 + i * 28 * u + Math.sin(t * 2 + i) * 8 * u;
+      var flap = Math.sin(t * 9 + i * 2) * 9 * u;
+      ctx.beginPath(); ctx.moveTo(x - 16 * u, y - flap); ctx.quadraticCurveTo(x - 6 * u, y - 4 * u, x, y); ctx.quadraticCurveTo(x + 6 * u, y - 4 * u, x + 16 * u, y - flap); ctx.stroke();
+    });
+    ['#F472B6', '#FACC15'].forEach(function (color, i) { // butterflies
+      var x = W * (0.2 + i * 0.6) + Math.sin(t * 0.9 + i * 3) * W * 0.12, y = H * (0.6 + i * 0.05) + Math.sin(t * 2.3 + i) * 30 * u;
+      var w = (4 + Math.abs(Math.sin(t * 14 + i)) * 9) * u;
+      ctx.fillStyle = color;
+      [-1, 1].forEach(function (s) { ctx.beginPath(); ctx.ellipse(x + s * w * 0.8, y, w, 10 * u, s * 0.4, 0, 7); ctx.fill(); });
+    });
+  }
+
+  /* The user's own picture for this line: the latest one given at or before it. */
+  function pictureFor(plan, kit, beat) {
+    var keys = plan.beats.map(function (b) { return b.key; });
+    var first = null, current = null, since = 0;
+    for (var i = 0; i < plan.beats.length; i++) {
+      var own = (kit.pictures || {})[keys[i]];
+      first = first || own;
+      if (own && own !== current) { current = own; since = i; }
+      if (plan.beats[i] === beat) return current ? { image: current, turn: i - since } : null;
+    }
+    return first ? { image: first, turn: 0 } : null;
+  }
+
+  /* Film a still picture like a scene: wide, close-up, then a slow sideways move. */
+  function still(ctx, kit, picture, progress) {
+    var W = kit.W, H = kit.H, image = picture.image, turn = picture.turn % 3;
+    var zoom = [1, 1.4, 1.18][turn] + 0.08 * progress;
+    var scale = Math.max(W / image.width, H / image.height) * zoom;
+    var w = image.width * scale, h = image.height * scale;
+    var across = turn === 2 ? 0.2 + 0.6 * progress : 0.5, down = turn === 1 ? 0.25 : 0.5; // close-ups look higher, where faces are
+    ctx.drawImage(image, (W - w) * across, (H - h) * down, w, h);
+  }
+
   /* Draw the moment t (seconds). Pure drawing: the same t always gives the same picture. */
   function frame(ctx, plan, kit, t) {
     var now = locate(plan, t), W = kit.W, H = kit.H, scene = now.scene, beat = now.beat;
     var progress = Math.min(1, now.inScene / now.sceneLength);
+    var unit = Math.min(W, H);
+    var count = scene.cast.length, height = H > W ? H * (count > 2 ? 0.34 : 0.42) : H * 0.62;
+    // In every second scene people swap sides, and a place seen before is mirrored.
+    var order = now.index % 2 ? scene.cast.slice().reverse() : scene.cast;
+    var seenBefore = plan.scenes.slice(0, now.index).some(function (s) { return s.background === scene.background; });
+    var mirrored = seenBefore && NO_MIRROR.indexOf(scene.background) < 0;
+    function placeX(i) { return W * (count === 1 ? 0.5 : count === 2 ? [0.29, 0.71][i] : [0.19, 0.5, 0.81][i]); }
+
+    // Camera: pick a shot for this line and move in gently while it plays.
+    var view = shot(scene, beat, H > W), zoom = view.zoom * (1 + (kit.shaded ? 0.07 : 0.04) * Math.min(1, now.inBeat / beat.duration));
+    var at = view.who ? order.indexOf(view.who) : -1;
+    var tx = at >= 0 ? placeX(at) : W / 2, ty = at >= 0 ? H * 0.86 - height * 0.62 : H * 0.6;
+    // Never show anything outside the picture.
+    tx = Math.min(W - W / 2 / zoom, Math.max(W / 2 / zoom, tx));
+    ty = Math.min(H - H * 0.45 / zoom, Math.max(H * 0.55 / zoom, ty));
+
+    var picture = pictureFor(plan, kit, beat);
+    if (picture) still(ctx, kit, picture, Math.min(1, now.inBeat / beat.duration));
+    else {
     ctx.save();
-    // Camera: a slow push in (stronger in 3D style, where the background also moves less than people).
-    var zoom = 1 + (kit.shaded ? 0.09 : 0.04) * progress, pan = kit.shaded ? Math.sin(progress * Math.PI) * 18 * (now.index % 2 ? -1 : 1) : 0;
+    ctx.translate(W / 2, H * 0.55); ctx.scale(zoom, zoom); ctx.translate(-tx, -ty);
     ctx.save();
-    var bz = kit.shaded ? 1 + (zoom - 1) * 0.5 + 0.04 : zoom;
-    ctx.translate(W / 2 + pan * 0.4, H * 0.66); ctx.scale(bz, bz); ctx.translate(-W / 2, -H * 0.66);
+    if (mirrored) { ctx.translate(W, 0); ctx.scale(-1, 1); }
     ctx.drawImage(kit.backgrounds[scene.background], 0, 0, W, H);
     ctx.restore();
-    ctx.translate(W / 2 - pan, H * 0.8); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * 0.8);
+    life(ctx, kit, t, scene.background);
 
-    var unit = Math.min(W, H);
     scene.props.forEach(function (id, i) {
       var img = kit.props[id], w = unit * (id === 'tree' || id === 'car' ? 0.34 : 0.2), h = w * img.height / img.width;
       ctx.drawImage(img, W * [0.04, 0.96, 0.7][i] - (i === 1 ? w : 0), H * 0.9 - h, w, h);
     });
 
-    var count = scene.cast.length, height = H > W ? H * (count > 2 ? 0.34 : 0.42) : H * 0.62;
-    scene.cast.forEach(function (name, i) {
+    order.forEach(function (name, i) {
       var acting = beat.subjects.indexOf(name) >= 0, action = acting ? beat.action : 'idle';
       var talking = acting && beat.speaker === name;
-      var x = W * (count === 1 ? 0.5 : count === 2 ? [0.29, 0.71][i] : [0.19, 0.5, 0.81][i]), y = H * 0.86;
+      var x = placeX(i), y = H * 0.86;
       var clock = now.inScene + i * 0.7;
       var pose = art.pose(action, clock);
-      if (talking) { var mouth = art.pose('talking', clock); pose.mouthOpen = mouth.mouthOpen; if (action === 'talking') pose.armR = mouth.armR; }
+      if (talking) {
+        var mouth = art.pose('talking', clock);
+        pose.mouthOpen = mouth.mouthOpen;
+        if (action === 'talking') { pose.armR = -20 - Math.abs(Math.sin(clock * 2.6)) * 45; pose.head = mouth.head; } // hand gesture
+      }
       if (action === 'walking' || action === 'running') { // come in from the side
         var arrive = Math.min(1, now.inBeat / Math.min(beat.duration, action === 'running' ? 1.2 : 2.2));
         var from = x < W / 2 ? -height * 0.3 : W + height * 0.3;
@@ -172,21 +249,25 @@
       drawCharacter(ctx, sprite, art.WIDTH[kit.people[name].appearance.bodyShape], pose, x, y, height);
     });
     ctx.restore();
+    }
 
-    if (kit.shaded) {
+    if (kit.shaded && !picture) {
       var v = ctx.createRadialGradient(W / 2, H * 0.55, unit * 0.35, W / 2, H * 0.55, Math.max(W, H) * 0.75);
       v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(8,8,40,0.45)');
       ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
     }
 
-    // Subtitle
-    var size = Math.round(unit * 0.05);
-    ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    var lines = wrap(ctx, (beat.speaker ? beat.speaker + ': ' : '') + beat.text, W * 0.86).slice(0, 6);
-    var lh = size * 1.45, top = H * 0.05, width = Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; })) + size;
-    ctx.fillStyle = 'rgba(8,12,28,0.72)'; ctx.beginPath(); ctx.roundRect((W - width) / 2, top, width, lines.length * lh + size * 0.5, size * 0.4); ctx.fill();
-    ctx.fillStyle = '#fff';
-    lines.forEach(function (l, i) { ctx.fillText(l, W / 2, top + size * 0.25 + lh * (i + 0.5)); });
+    // Subtitle: only words that are said (dialogue, or a narration with a recorded voice), without names.
+    if (beat.speaker || beat.voiced) {
+      var size = Math.round(unit * 0.05);
+      ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var lines = wrap(ctx, beat.text, W * 0.86).slice(0, 6);
+      var lh = size * 1.45, box = lines.length * lh + size * 0.5, top = H * 0.97 - box;
+      var width = Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; })) + size;
+      ctx.fillStyle = 'rgba(8,12,28,0.72)'; ctx.beginPath(); ctx.roundRect((W - width) / 2, top, width, box, size * 0.4); ctx.fill();
+      ctx.fillStyle = '#fff';
+      lines.forEach(function (l, i) { ctx.fillText(l, W / 2, top + size * 0.25 + lh * (i + 0.5)); });
+    }
 
     // Fade between scenes
     var fade = Math.max(now.index > 0 ? 1 - now.inScene / 0.35 : 0, now.index < plan.scenes.length - 1 ? 1 - (now.sceneLength - now.inScene) / 0.35 : 0);
@@ -244,6 +325,7 @@
       var out = audio.createMediaStreamDestination();
       // A silent source keeps the audio track running for the whole video.
       var silent = audio.createOscillator(), mute = audio.createGain(); mute.gain.value = 0; silent.connect(mute); mute.connect(out); silent.start();
+      plan.beats.forEach(function (b) { b.voiced = !!buffers[b.key]; });
       frame(ctx, plan, kit, 0);
       stream = canvas.captureStream(30);
       out.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });

@@ -234,17 +234,24 @@
     return group(side < 0 ? 'leg-left' : 'leg-right', s);
   }
 
+  /* Drawn pointing down from the shoulder, then tilted: a tapered arm and a hand with a thumb and fingers.
+     Light and shadow strokes give it a rounded, 3D-cartoon look. */
   function arm(side, a) {
-    var w = WIDTH[a.bodyShape], x = 200 + side * (w - 6), c = a.clothing;
-    var hx = x + side * 36, hy = 424;
+    var w = WIDTH[a.bodyShape], x = 200 + side * (w - 6), c = a.clothing, skin = a.skinColor;
     var long = c.shirtStyle === 'hoodie' || c.shirtStyle === 'collar';
-    var s = line('M' + x + ' 318L' + hx + ' ' + hy, OUT, 32) + line('M' + x + ' 318L' + hx + ' ' + hy, long ? c.shirt : a.skinColor, 24);
-    if (!long) {
-      var mx = x + side * 15, my = 362;
-      s += line('M' + x + ' 318L' + mx + ' ' + my, OUT, 38) + line('M' + x + ' 318L' + mx + ' ' + my, c.shirt, 30);
-    }
-    s += ellipse(hx + side * 3, hy + 9, 17, 18, a.skinColor);
-    return group(side < 0 ? 'arm-left' : 'arm-right', s);
+    var tube = long ? c.shirt : skin;
+    var light = function (d, width) { return line(d, '#ffffff55', width); };
+    var s = path('M-13 0C-14 25 -10 40 -10 50C-12 64 -8 82 -7 93L7 93C8 82 12 64 10 50C11 40 14 25 13 0Z', tube) +
+      line('M7 12C7 35 5 50 6 60C7 70 4 80 3 88', shade(tube, -0.18), 4) + light('M-6 12C-7 35 -4 50 -5 60C-6 70 -3 80 -3 88', 4);
+    // The hand is mirrored so that both thumbs face the body.
+    s += '<g transform="scale(' + side + ' 1)">' +
+      path('M-8 94C-17 97 -25 108 -22 117C-19 123 -13 119 -11 111Z', skin, OUT, 3) +
+      path('M-8 91C-14 101 -15 113 -13 123C-12 131 -5 131 -5 124C-5 135 3 135 3 125C3 136 11 134 11 124C12 130 18 127 17 119C18 108 14 99 8 91Z', skin, OUT, 3) +
+      line('M-5 123V113M3 124V113M11 123V114', shade(skin, -0.28), 2.5) + light('M-7 100C-10 107 -10 114 -9 120', 4) + '</g>';
+    if (long) s += path('M-9 86L9 86L8 95L-8 95Z', shade(c.shirt, -0.2), OUT, 3);
+    else s += path('M-16 -2C-19 18 -16 34 -14 43Q0 50 14 43C16 34 19 18 16 -2Q0 -14 -16 -2Z', c.shirt) +
+      line('M9 6C11 18 10 30 9 40', shade(c.shirt, -0.2), 5) + light('M-9 6C-11 18 -10 30 -9 40', 5);
+    return group(side < 0 ? 'arm-left' : 'arm-right', '<g transform="translate(' + x + ' 318) rotate(' + -side * 19 + ')">' + s + '</g>');
   }
 
   function torso(type, a) {
