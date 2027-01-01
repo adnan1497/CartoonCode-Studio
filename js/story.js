@@ -27,7 +27,7 @@
   ];
   var TYPES = [
     ['cat', 'cat|kitten|বিড়াল|বিড়ালছানা'], ['dog', 'dog|puppy|কুকুর|কুকুরছানা'],
-    ['girl', 'girl|sister|মেয়ে|মেয়েটি|বোন|আপু'], ['boy', 'boy|brother|ছেলে|ছেলেটি|ভাই']
+    ['girl', 'girl|sister|wife|মেয়ে|মেয়েটি|বোন|আপু|স্ত্রী|বউ|ভাবি|ভাবী'], ['boy', 'boy|brother|husband|ছেলে|ছেলেটি|ভাই|স্বামী|চাচা|বাবা']
   ];
 
   // English words match whole words; Bangla matches at the start of a word, so suffixes still count.
@@ -46,11 +46,28 @@
 
   var SCENE_HEAD = new RegExp('^(?:' + N('scene|দৃশ্য|সিন') + ')\\s*[0-9০-৯]*\\s*[:：\\-–]\\s*(.*)$', 'i');
   var CAST_HEAD = new RegExp('^(?:' + N('characters?|চরিত্র') + ')\\s*[:：]\\s*(.+)$', 'i');
+  var TITLE_HEAD = new RegExp('^(?:title|' + N('শিরোনাম') + ')\\s*[:：]\\s*(.+)$', 'i');
   var SPEECH = /^([^:："“”।.!?]{1,30}?)\s*(?:\(([^)]{1,30})\))?\s*[:：]\s*(.+)$/;
   var SAID = new RegExp('^(.{1,30}?)\\s+(?:' + N('বলল|বললো|বলে|বলছে|জিজ্ঞেস করল|said|says|asked|asks') + ')\\s*,?\\s*["“](.+?)["”]', 'i');
 
+  // Stage directions, looked for in narration and in the (brackets) of a spoken line. Order matters.
+  var MOVES = matcher([
+    ['cook', 'cook|cooks|cooking|রান্না'], ['sweep', 'sweep|sweeps|works|ঝাড়ু|কাজ কর|ধান ঝাড়'],
+    ['front', 'turns around to face|faces|সামনে ঘোর|সামনে ফির|ফিরে তাকা'], ['turn', 'turns back|turns around|পেছন ফির|পিছন ফির|পেছন ফের|পিছন ফের|পেছনে ঘোর|পিছনে ঘোর|উল্টো ঘোর'],
+    ['stand', 'stands|stand up|gets up|দাঁড়া|উঠে|উঠল|উঠলো'], ['enter', 'enters|comes|came|arrives|walks in|returns|আসে|আসল|আসলো|এলো|এল|এসে|ঢোকে|ঢুকল|ফিরল|ফিরলো|ফেরে'],
+    ['leave', 'leaves|goes|went|walks away|runs away|যায়|যাচ্ছে|গেল|গেলো|চলে|বেরিয়ে'], ['sit', 'sits|sit|sat|বসে|বসল|বসলো|বসা']
+  ]);
+  var INDOORS = matcher([['door', 'into the house|inside|from the house|out of the house|ঘরে|ঘর থেকে|বাড়ি থেকে|বাড়ির ভেতর|বাড়ির ভিতর|ভেতরে|ভিতরে|রান্নাঘর']]);
+  var FROM = new RegExp(N('থেকে') + '|\\bfrom\\b', 'i');
+
+  function moveOf(text, who) {
+    var type = text ? find(MOVES, N(text)) : null;
+    if (!type || !who) return null;
+    return { who: who, type: type, door: !!find(INDOORS, text), fast: /দৌড়|ছুটে|\brun/i.test(text) };
+  }
+
   function parse(story) {
-    var cast = [], scenes = [], scene = null, lastSubject = null;
+    var cast = [], scenes = [], scene = null, lastSubject = null, title = '';
     function person(name, hint) {
       name = N(name).trim();
       var found = cast.find(function (c) { return c.name.toLowerCase() === name.toLowerCase(); });
@@ -72,6 +89,7 @@
     N(story).split(/\r?\n/).forEach(function (raw) {
       var line = raw.trim(), m;
       if (!line) return;
+      if ((m = line.match(TITLE_HEAD))) { title = m[1].trim(); return; }
       if ((m = line.match(CAST_HEAD))) {
         m[1].split(/[,،;]/).forEach(function (part) {
           var pair = part.split(/[=\-–]/);
@@ -84,15 +102,19 @@
         var isSaid = SAID.test(line);
         var who = person(m[1]), mood = isSaid ? '' : m[2] || '', said = (isSaid ? m[2] : m[3]).replace(/^["“]|["”]$/g, '');
         lastSubject = who;
-        beat({ speaker: who.name, text: said, subjects: [who.name], action: find(actions, mood) || 'talking', expression: find(moods, mood) || find(moods, said) || 'happy', source: line });
+        beat({ speaker: who.name, move: moveOf(mood, who.name), text: said, subjects: [who.name], action: find(actions, mood) || 'talking', expression: find(moods, mood) || find(moods, said) || 'happy', source: line });
         return;
       }
       (line.match(/[^।.!?]+[।.!?]*/g) || []).forEach(function (sentence) {
         sentence = sentence.trim();
         if (!sentence) return;
-        var place = find(places, sentence);
+        var place = find(places, sentence), type = find(MOVES, sentence), goingTo = null;
         if (!scene) open(place);
-        else if (place && place !== scene.background) { if (scene.beats.length) open(place); else scene.background = place; }
+        else if (place && place !== scene.background && !FROM.test(sentence) && type !== 'cook' && !(place === 'home' && (type === 'leave' || type === 'enter'))) {
+          if (!scene.beats.length) scene.background = place;
+          else if (type === 'leave') goingTo = place; // walk out of this scene first, then arrive at the new one
+          else open(place);
+        }
         // Who does it: a known name, an animal or child word, or the previous subject.
         var subjects = cast.filter(function (c) { return sentence.indexOf(c.name) >= 0; });
         if (!subjects.length) types.forEach(function (t) {
@@ -102,7 +124,16 @@
         if (!subjects.length && lastSubject) subjects = [lastSubject];
         if (subjects.length) lastSubject = subjects[0];
         var action = find(actions, sentence);
-        beat({ speaker: null, text: sentence, subjects: subjects.map(function (c) { return c.name; }), action: action || 'idle', expression: find(moods, sentence) || 'happy', source: sentence });
+        // The one named first in the sentence is the one who moves.
+        var actor = subjects.slice().sort(function (a, b) { return sentence.indexOf(a.name) - sentence.indexOf(b.name); })[0];
+        var move = moveOf(sentence, actor && actor.name);
+        // "goes to the park" at the start of a park scene means arriving there.
+        if (move && move.type === 'leave' && place && !goingTo && place === scene.background && place !== 'home') move.type = 'enter';
+        beat({ speaker: null, move: move, text: sentence, subjects: subjects.map(function (c) { return c.name; }), action: action || 'idle', expression: find(moods, sentence) || 'happy', source: sentence });
+        if (goingTo && move) {
+          open(goingTo);
+          beat({ speaker: null, move: { who: move.who, type: 'enter', door: false, fast: move.fast }, text: sentence, subjects: [move.who], action: 'walking', expression: 'happy', source: sentence });
+        }
       });
     });
 
@@ -111,7 +142,7 @@
     scenes = scenes.filter(function (s) { return s.beats.length; });
     // A story with no people still gets one character to watch.
     if (scenes.length && !cast.length) cast.push({ name: 'Mitu', type: 'girl' });
-    return { cast: cast, scenes: scenes };
+    return { cast: cast, scenes: scenes, title: title };
   }
 
   /* Share the chosen length between the beats. A recorded voice makes its beat at least that long. */
@@ -130,7 +161,8 @@
       b.id = 'line' + i;
       b.key = (b.speaker || '') + '|' + b.text; // stays the same when other lines change
       var share = seconds * (b.text.length + 14) / total, clip = clipSeconds && clipSeconds[b.key];
-      b.duration = Math.max(1.6, share, clip ? clip + 0.4 : 0);
+      var walks = b.move && (b.move.type === 'enter' || b.move.type === 'leave');
+      b.duration = Math.max(walks ? 2.6 : 1.6, share, clip ? clip + 0.4 : 0);
     });
     parsed.beats = beats;
     parsed.duration = beats.reduce(function (sum, b) { return sum + b.duration; }, 0);

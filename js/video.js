@@ -101,7 +101,7 @@
         }
       }
     }
-    return { W: W, H: H, subtitles: !!options.subtitles, animals: !!options.animals, shaded: shaded, backgrounds: backgrounds, props: propImages, sprites: sprites, people: people };
+    return { W: W, H: H, village: options.style === 'village', subtitles: !!options.subtitles, animals: !!options.animals, shaded: shaded, backgrounds: backgrounds, props: propImages, sprites: sprites, people: people };
   }
 
   function expressionFor(beat, name) {
@@ -297,6 +297,52 @@
   /* ---------- moving arms and legs of a cut-out picture ----------
      limbs = {armL: {a, b}, ...}: a is the shoulder or hip, b the hand or foot, as fractions of the picture.
      Each limb is lifted off into its own layer, which then turns around its joint like a paper puppet. */
+  /* Where an arm lay against the body, cutting it off leaves a hole. Paint the hole with the colour of
+     the clothes right beside it. Where there is a clear gap between arm and body, nothing is painted. */
+  function heal(original, base, bone, from) {
+    var W = original.width, H = original.height;
+    var src = original.getContext('2d').getImageData(0, 0, W, H).data;
+    var bctx = base.getContext('2d'), out = bctx.getImageData(0, 0, W, H), d = out.data;
+    var len = Math.hypot(bone.dx, bone.dy) || 1, ux = bone.dx / len, uy = bone.dy / len;
+    var nx = -uy, ny = ux;
+    if (nx * (W / 2 - (bone.ax + bone.dx / 2)) < 0) { nx = -nx; ny = -ny; } // point towards the middle of the body
+    var wide = bone.radius * 1.22;
+    function solid(x, y) { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < W && y < H && src[(y * W + x) * 4 + 3] > 200; }
+    // The first pixel past the cut strip on one side, if the picture is unbroken all the way there.
+    function beside(cx, cy, side, reach) {
+      for (var t = 0; t <= reach; t += 2) if (!solid(cx + nx * side * t, cy + ny * side * t)) return null;
+      var x = Math.round(cx + nx * side * reach), y = Math.round(cy + ny * side * reach);
+      return solid(x, y) ? (y * W + x) * 4 : null;
+    }
+    var x0 = Math.max(0, Math.floor(Math.min(bone.ax, bone.ax + bone.dx * 1.2) - wide)), x1 = Math.min(W - 1, Math.ceil(Math.max(bone.ax, bone.ax + bone.dx * 1.2) + wide));
+    var y0 = Math.max(0, Math.floor(Math.min(bone.ay, bone.ay + bone.dy * 1.2) - wide)), y1 = Math.min(H - 1, Math.ceil(Math.max(bone.ay, bone.ay + bone.dy * 1.2) + wide));
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) {
+      var i = (y * W + x) * 4;
+      if (d[i + 3] > 250 || !src[i + 3]) continue;
+      var u = ((x - bone.ax) * ux + (y - bone.ay) * uy) / len;
+      if (u < from * 0.4 || u > 1.35) continue;
+      var across = (x - bone.ax) * nx + (y - bone.ay) * ny, strip = u > 0.98 ? wide : bone.radius;
+      if (Math.abs(across) > strip + 2) continue;
+      var cx = bone.ax + bone.dx * u, cy = bone.ay + bone.dy * u, reach = strip + 4;
+      var inner = beside(cx, cy, 1, reach);
+      if (inner === null) continue; // open space between arm and body: leave it open
+      if (across < -bone.radius * 0.6 && beside(cx, cy, -1, reach) === null) continue; // this part is outside the body
+      d[i] = src[inner]; d[i + 1] = src[inner + 1]; d[i + 2] = src[inner + 2]; d[i + 3] = src[i + 3];
+    }
+    bctx.putImageData(out, 0, 0);
+  }
+
+  /* Legs inside one lungi or saree cannot be pulled apart without tearing the cloth. */
+  function joined(image, a, b) {
+    var W = image.width, H = image.height, data = image.getContext('2d').getImageData(0, 0, W, H).data, hit = 0;
+    [0.25, 0.4, 0.55].forEach(function (t) {
+      var y = Math.round(a.ay + a.dy * t), left = a.ax + a.dx * t, right = b.ax + b.dx * t, full = true;
+      for (var k = 0; k <= 8; k++) { var x = Math.round(left + (right - left) * k / 8); if (!(data[(y * W + x) * 4 + 3] > 200)) full = false; }
+      if (full) hit++;
+    });
+    return hit >= 2;
+  }
+
   function layers(image, limbs) {
     var W = image.width, H = image.height;
     function sheet() { var c = document.createElement('canvas'); c.width = W; c.height = H; return c; }
@@ -316,15 +362,21 @@
     function shape(ctx, bone, from) { // a rounded strip along the limb, wider around the hand or foot
       ctx.strokeStyle = ctx.fillStyle = '#000'; ctx.lineCap = 'round'; ctx.lineWidth = bone.radius * 2;
       ctx.beginPath(); ctx.moveTo(bone.ax + bone.dx * from, bone.ay + bone.dy * from); ctx.lineTo(bone.ax + bone.dx * 1.08, bone.ay + bone.dy * 1.08); ctx.stroke();
-      ctx.beginPath(); ctx.arc(bone.ax + bone.dx * 1.12, bone.ay + bone.dy * 1.12, bone.radius * 1.35, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(bone.ax + bone.dx * 1.12, bone.ay + bone.dy * 1.12, bone.radius * 1.22, 0, 7); ctx.fill();
     }
+    var original = sheet(); original.getContext('2d').drawImage(image, 0, 0);
+    var legs = names.filter(function (n) { return bones[n].leg; });
+    if (legs.length === 2 && joined(original, bones[legs[0]], bones[legs[1]])) names = names.filter(function (n) { return !bones[n].leg; });
     var base = sheet(), bctx = base.getContext('2d');
     bctx.drawImage(image, 0, 0);
     var parts = names.map(function (n) {
       var bone = bones[n], mask = sheet(), part = sheet(), p = part.getContext('2d');
       shape(mask.getContext('2d'), bone, 0.02);
       p.drawImage(image, 0, 0); p.globalCompositeOperation = 'destination-in'; p.drawImage(mask, 0, 0);
-      bctx.globalCompositeOperation = 'destination-out'; shape(bctx, bone, bone.radius * 1.8 / Math.hypot(bone.dx, bone.dy)); // the joint stays on the body
+      var from = bone.radius * 1.8 / Math.hypot(bone.dx, bone.dy);
+      bctx.globalCompositeOperation = 'destination-out'; shape(bctx, bone, from); // the joint stays on the body
+      bctx.globalCompositeOperation = 'source-over';
+      if (!bone.leg) heal(original, base, bone, from);
       // Keep only the box around the limb: much less to draw on every frame.
       var tx = bone.ax + bone.dx * 1.12, ty = bone.ay + bone.dy * 1.12, m = bone.radius * 1.4;
       var ox = Math.max(0, Math.floor(Math.min(bone.ax, tx) - m)), oy = Math.max(0, Math.floor(Math.min(bone.ay, ty) - m));
@@ -436,6 +488,348 @@
     ctx.restore();
   }
 
+  /* ---------- village cartoon: grown-up people who walk, sit, turn, cook and go to market ---------- */
+
+  var INK = '#2b1d1a';
+  function oval(ctx, x, y, rx, ry, fill, turn) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, turn || 0, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.stroke(); }
+  function poly(ctx, pts, fill) { ctx.beginPath(); pts.forEach(function (p) { ctx.lineTo(p[0], p[1]); }); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.stroke(); }
+  function tube(ctx, pts, width, color) { // a rounded limb with an outline
+    ctx.save(); ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath(); pts.forEach(function (p) { ctx.lineTo(p[0], p[1]); });
+    ctx.strokeStyle = INK; ctx.lineWidth = width + 14; ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    ctx.restore();
+  }
+  function end(from, angle, length) { return [from[0] + Math.sin(angle) * length, from[1] + Math.cos(angle) * length]; } // angle 0 points down
+
+  var CLOTHES = [
+    { man: { skin: '#d99a6c', shirt: '#3d8bd4', lungi: '#8c2f45', check: '#d9a441' }, woman: { skin: '#eab48a', saree: '#d8323c', border: '#1f1a24', blouse: '#2a2230' } },
+    { man: { skin: '#c98a5e', shirt: '#e8a32c', lungi: '#2f6b52', check: '#cfe3c0' }, woman: { skin: '#d99a6c', saree: '#0f8a8a', border: '#f2c14e', blouse: '#7a2150' } }
+  ];
+
+  /* One person, 1000 units tall, feet at (0, 0).
+     p = {woman, colors, view: front|back|left|right, sit, walk: phase or null, armL, armR, talk, mood, blink, stir} */
+  function person(ctx, p) {
+    var c = p.colors, dir = p.view === 'left' ? -1 : p.view === 'right' ? 1 : 0, back = p.view === 'back';
+    var walking = p.walk != null, s = walking ? Math.sin(p.walk) : 0;
+    var hip = p.sit ? -215 : -440 - (walking ? Math.abs(Math.cos(p.walk)) * 14 : 0), shoulder = hip - 250, neck = shoulder - 40, headY = neck - 105;
+    var narrow = dir ? 0.86 : 1;
+    ctx.lineWidth = 7; ctx.strokeStyle = INK; ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(0, 4, p.sit ? 190 : 140, 22, 0, 0, 7); ctx.fill(); ctx.restore();
+    if (p.sit) { oval(ctx, 0, -95, 130, 38, '#a8713f'); poly(ctx, [[-110, -95], [-95, -5], [-55, -5], [-60, -90]], '#7c5130'); poly(ctx, [[110, -95], [95, -5], [55, -5], [60, -90]], '#7c5130'); }
+
+    function foot(side) {
+      var swing = walking ? s * side : 0;
+      var x = side * 55 + swing * (dir ? 85 * dir : 30), lift = walking ? Math.max(0, Math.cos(p.walk) * side) * 45 : 0;
+      if (p.sit) x = side * 95 + dir * 150;
+      tube(ctx, [[side * 42, p.sit ? -120 : hip + 200], [x, -30 - lift]], 44, c.skin);
+      oval(ctx, x + dir * 22, -18 - lift, dir ? 48 : 36, 20, p.woman ? '#8a2b3c' : '#4a342a');
+    }
+    function arm(side) {
+      var a = side < 0 ? p.armL : p.armR;
+      var from = [side * (p.woman ? 78 : 92) * narrow, shoulder + 22];
+      var elbow = end(from, side * a.upper, 145), hand = end(elbow, side * a.fore, 135);
+      tube(ctx, [from, elbow, hand], 40, c.skin);
+      tube(ctx, [from, [from[0] + (elbow[0] - from[0]) * 0.75, from[1] + (elbow[1] - from[1]) * 0.75]], 54, p.woman ? c.blouse : c.shirt);
+      oval(ctx, hand[0], hand[1], 25, 27, c.skin);
+      if (p.woman) tube(ctx, [end(elbow, side * a.fore, 100), end(elbow, side * a.fore, 112)], 42, '#c81e3a');
+      return hand;
+    }
+
+    // The arm on the far side is behind the body.
+    var farSide = dir ? dir : 0, hand = null;
+    if (farSide) arm(farSide);
+    if (p.woman && back) oval(ctx, 0, headY + 10, 128, 122, '#1c1418');
+    foot(-1); foot(1);
+
+    if (p.woman) { // saree from the waist to the feet
+      if (p.sit) poly(ctx, [[-90, hip - 10], [90, hip - 10], [150 + dir * 110, -120], [120 + dir * 130, -50], [-120 + dir * 130, -50], [-150 + dir * 110, -120]], c.saree);
+      else poly(ctx, [[-78 * narrow, hip - 20], [78 * narrow, hip - 20], [120 + s * 22, -55], [40, -40], [-40, -50], [-120 + s * 22, -55]], c.saree);
+      ctx.save(); ctx.strokeStyle = c.border; ctx.lineWidth = 22; ctx.beginPath();
+      if (p.sit) { ctx.moveTo(-120 + dir * 130, -62); ctx.lineTo(120 + dir * 130, -62); } else { ctx.moveTo(-110 + s * 22, -66); ctx.quadraticCurveTo(0, -38, 110 + s * 22, -66); }
+      ctx.stroke();
+      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      if (!p.sit) [-30, 0, 30].forEach(function (x) { ctx.beginPath(); ctx.moveTo(x * 0.6, hip + 10); ctx.lineTo(x * 1.6 + s * 14, -75); ctx.stroke(); });
+      ctx.restore();
+      poly(ctx, [[-72 * narrow, hip], [-84 * narrow, shoulder + 20], [-40, shoulder - 12], [40, shoulder - 12], [84 * narrow, shoulder + 20], [72 * narrow, hip]], c.blouse);
+      var over = back ? -1 : 1; // the loose end of the saree over one shoulder
+      poly(ctx, [[-76 * narrow * over, hip - 4], [30 * over, shoulder - 12], [82 * narrow * over, shoulder + 12], [10 * over, hip + 4]], c.saree);
+      ctx.save(); ctx.strokeStyle = c.border; ctx.lineWidth = 14; ctx.beginPath(); ctx.moveTo(-70 * narrow * over, hip - 6); ctx.lineTo(34 * over, shoulder - 8); ctx.stroke(); ctx.restore();
+    } else {
+      var hem = p.sit ? null : [[-105 + s * 30, -75], [0, -90 + Math.abs(s) * 14], [105 + s * 30, -75]];
+      if (p.sit) poly(ctx, [[-85, hip - 10], [85, hip - 10], [140 + dir * 120, -140], [110 + dir * 140, -70], [-110 + dir * 140, -70], [-140 + dir * 120, -140]], c.lungi);
+      else poly(ctx, [[-80 * narrow, hip - 12], [80 * narrow, hip - 12], hem[2], hem[1], hem[0]], c.lungi);
+      ctx.save(); ctx.strokeStyle = c.check; ctx.lineWidth = 5; ctx.globalAlpha = 0.7;
+      if (!p.sit) {
+        [hip + 70, hip + 180, hip + 290].forEach(function (y) { var w = 78 + (y - hip) * 0.075; ctx.beginPath(); ctx.moveTo(-w, y); ctx.lineTo(w, y); ctx.stroke(); });
+        [-45, 0, 45].forEach(function (x) { ctx.beginPath(); ctx.moveTo(x, hip); ctx.lineTo(x * 1.35 + s * 24, -92); ctx.stroke(); });
+      }
+      ctx.restore();
+      poly(ctx, [[-78 * narrow, hip + 8], [-100 * narrow, shoulder + 28], [-52, shoulder - 14], [52, shoulder - 14], [100 * narrow, shoulder + 28], [78 * narrow, hip + 8]], c.shirt);
+      poly(ctx, [[-82 * narrow, hip - 10], [82 * narrow, hip - 10], [80 * narrow, hip + 26], [-80 * narrow, hip + 26]], '#6d2b22'); // tied cloth at the waist
+      if (!back) { ctx.beginPath(); ctx.moveTo(dir * 20, shoulder + 6); ctx.lineTo(dir * 20, hip - 20); ctx.lineWidth = 4; ctx.stroke(); ctx.lineWidth = 7; }
+    }
+    tube(ctx, [[0, shoulder], [dir * 6, neck - 20]], 50, c.skin);
+
+    // Head
+    ctx.save(); ctx.translate(dir * 10, headY); ctx.rotate(p.tilt || 0);
+    var f = dir * 34; // face parts move to the side the person looks at
+    if (p.woman && !back) oval(ctx, -dir * 74, 34, 60, 66, '#1c1418');
+    if (!dir || dir > 0) oval(ctx, -102, 8, 20, 28, c.skin);
+    if (!dir || dir < 0) oval(ctx, 102, 8, 20, 28, c.skin);
+    oval(ctx, 0, 0, 104, 112, back ? '#1c1418' : c.skin);
+    if (back) {
+      if (p.woman) { oval(ctx, 0, 62, 66, 52, '#241a1e'); oval(ctx, 34, 44, 20, 20, '#ec4899'); }
+      else tube(ctx, [[-50, 96], [0, 110], [50, 96]], 16, c.skin);
+      ctx.restore();
+    } else {
+      // hair
+      ctx.fillStyle = '#1c1418'; ctx.beginPath();
+      if (p.woman) { ctx.moveTo(-106, 20); ctx.quadraticCurveTo(-118, -128, 0, -122); ctx.quadraticCurveTo(118, -128, 106, 20); ctx.quadraticCurveTo(94, -66, f * 0.4, -74); ctx.quadraticCurveTo(-94, -66, -106, 20); }
+      else { ctx.moveTo(-108, -6); ctx.quadraticCurveTo(-128, -104, -58, -112); ctx.quadraticCurveTo(-36, -150, 8, -128); ctx.quadraticCurveTo(52, -152, 78, -112); ctx.quadraticCurveTo(122, -96, 108, -6); ctx.quadraticCurveTo(90, -64, 40, -70); ctx.quadraticCurveTo(-20, -52, -60, -72); ctx.quadraticCurveTo(-96, -58, -108, -6); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      var sad = p.mood === 'sad', angry = p.mood === 'angry', wide = p.mood === 'surprised', glad = p.mood === 'laughing';
+      [-1, 1].forEach(function (side) {
+        var x = side * 40 * (dir && side !== dir ? 0.85 : 1) + f, y = -10;
+        if (p.blink || glad) { ctx.beginPath(); ctx.moveTo(x - 20, y + (glad ? 6 : 0)); ctx.quadraticCurveTo(x, y + (glad ? -14 : 12), x + 20, y + (glad ? 6 : 0)); ctx.stroke(); }
+        else {
+          oval(ctx, x, y, 22, wide ? 27 : 21, '#fff');
+          ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x + dir * 7, y + 2, 10, 0, 7); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + dir * 7 + 4, y - 2, 3.5, 0, 7); ctx.fill();
+          if (p.woman) { ctx.beginPath(); ctx.moveTo(x - 23, y - 8); ctx.quadraticCurveTo(x, y - 30, x + 23, y - 8); ctx.lineTo(x + side * 32, y - 18); ctx.stroke(); }
+        }
+        var inner = sad ? -14 : angry ? 16 : 0;
+        ctx.save(); ctx.lineWidth = p.woman ? 7 : 12; ctx.beginPath(); ctx.moveTo(x - side * 20, y - 40 + inner - (wide ? 12 : 0)); ctx.lineTo(x + side * 22, y - 42 - (wide ? 12 : 0)); ctx.stroke(); ctx.restore();
+      });
+      ctx.beginPath(); ctx.moveTo(f * 1.15 - 2, 4); ctx.quadraticCurveTo(f * 1.15 + dir * 26 + 10, 36, f * 1.15 - 4, 38); ctx.stroke(); // nose
+      if (!p.woman) { // beard and moustache
+        ctx.fillStyle = '#1c1418'; ctx.beginPath(); ctx.moveTo(-98, 20); ctx.quadraticCurveTo(-92, 122, f * 0.5, 134); ctx.quadraticCurveTo(92, 122, 98, 20); ctx.quadraticCurveTo(70, 74, f + 40, 60); ctx.quadraticCurveTo(f, 48, f - 40, 60); ctx.quadraticCurveTo(-70, 74, -98, 20); ctx.closePath(); ctx.fill();
+        tube(ctx, [[f - 42, 60], [f - 16, 48], [f, 52], [f + 16, 48], [f + 42, 60]], 8, '#1c1418');
+        oval(ctx, f, 74, 30, 17, c.skin);
+      }
+      var my = p.woman ? 64 : 73;
+      if (p.talk > 0.05) { oval(ctx, f, my + p.talk * 6, 19 + p.talk * 5, 6 + p.talk * 18, '#4a1018'); ctx.fillStyle = '#fff'; ctx.fillRect(f - 11, my - 1, 22, 5); }
+      else if (wide) oval(ctx, f, my + 4, 12, 15, '#4a1018');
+      else { ctx.save(); ctx.strokeStyle = p.woman ? '#b4233f' : '#7a2a24'; ctx.lineWidth = p.woman ? 11 : 8; ctx.beginPath(); ctx.moveTo(f - 22, my + (sad || angry ? 9 : 0)); ctx.quadraticCurveTo(f, my + (sad || angry ? -8 : 15), f + 22, my + (sad || angry ? 9 : 0)); ctx.stroke(); ctx.restore(); }
+      if (p.woman) {
+        ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = '#e11d48'; [-62, 62].forEach(function (x) { ctx.beginPath(); ctx.ellipse(x + f * 0.6, 34, 19, 12, 0, 0, 7); ctx.fill(); }); ctx.restore();
+        [-1, 1].forEach(function (side) { if (!dir || side === -dir) oval(ctx, side * 104, 46, 11, 15, '#f2c14e'); });
+        ctx.fillStyle = '#c81e3a'; ctx.beginPath(); ctx.arc(f, -42, 7, 0, 7); ctx.fill();
+      }
+      if (p.mood === 'sad') { ctx.fillStyle = '#7dd3fc'; ctx.beginPath(); ctx.ellipse(f - 46, 26, 7, 13, 0, 0, 7); ctx.fill(); }
+      ctx.restore();
+    }
+    if (farSide) hand = arm(-farSide); else { arm(-1); hand = arm(1); }
+    return hand;
+  }
+
+  /* ---------- places ---------- */
+  function courtyard(ctx, W, H) {
+    var u = Math.min(W, H) / 720, horizon = H * 0.56;
+    var sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#9fd3f5'); sky.addColorStop(1, '#eaf7ea');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    ctx.lineWidth = 4 * u; ctx.strokeStyle = INK;
+    ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(W * 0.14, H * 0.09, 44 * u, 0, 7); ctx.fill();
+    for (var i = 0; i < 14; i++) { ctx.fillStyle = i % 2 ? '#5f9e5b' : '#74b06a'; ctx.beginPath(); ctx.ellipse(W * i / 13, horizon - H * 0.085 - (i % 3) * 18 * u, 80 * u, 92 * u, 0, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#b9d65c'; ctx.fillRect(0, horizon - H * 0.075, W, H * 0.075); // paddy field
+    var ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#d9ad6e'); ground.addColorStop(1, '#c08c50');
+    ctx.fillStyle = ground; ctx.fillRect(0, horizon - 4 * u, W, H);
+    for (var k = 0; k < 130; k++) { ctx.fillStyle = 'rgba(120,80,40,0.22)'; ctx.beginPath(); ctx.ellipse((k * 137.5) % W, horizon + 20 * u + ((k * 71) % (H - horizon - 20 * u)), 5 * u, 2.5 * u, 0, 0, 7); ctx.fill(); }
+    function banana(x, y, size) {
+      tube(ctx, [[x, y], [x + 8 * size, y - 190 * size]], 20 * size, '#86a84f');
+      [[-1.25, 1], [-0.55, 1.1], [0.2, 1.15], [0.85, 1], [1.5, 0.9]].forEach(function (l) {
+        ctx.save(); ctx.translate(x + 8 * size, y - 190 * size); ctx.rotate(l[0]);
+        oval(ctx, 0, -95 * size * l[1], 34 * size, 105 * size * l[1], '#3f8f45'); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -185 * size * l[1]); ctx.stroke(); ctx.restore();
+      });
+    }
+    banana(W * 0.06, horizon + 10 * u, u * 1.15); banana(W * 0.5, horizon - 26 * u, u * 0.8);
+    for (var x = 0; x < W * 0.55; x += 34 * u) tube(ctx, [[x, horizon + 6 * u], [x, horizon - 70 * u]], 9 * u, '#b58a4c');
+    [horizon - 24 * u, horizon - 56 * u].forEach(function (y) { tube(ctx, [[0, y], [W * 0.55, y]], 8 * u, '#a67a3f'); });
+    // the mud house with a thatched roof; its door is where people come out
+    var hx = W * 0.76, base = H * 0.64, w = W * 0.46, h = H * 0.17;
+    poly(ctx, [[hx - w / 2, base], [hx - w / 2, base - h], [hx + w / 2, base - h], [hx + w / 2, base]], '#dcb07a');
+    poly(ctx, [[hx - w / 2 - 12 * u, base], [hx + w / 2 + 12 * u, base], [hx + w / 2 + 12 * u, base + 20 * u], [hx - w / 2 - 12 * u, base + 20 * u]], '#b98a55');
+    poly(ctx, [[hx - w * 0.14, base], [hx - w * 0.14, base - h * 0.78], [hx + w * 0.1, base - h * 0.78], [hx + w * 0.1, base]], '#3b2416');
+    poly(ctx, [[hx + w * 0.19, base - h * 0.66], [hx + w * 0.39, base - h * 0.66], [hx + w * 0.39, base - h * 0.28], [hx + w * 0.19, base - h * 0.28]], '#5c3a22');
+    [0.24, 0.29, 0.34].forEach(function (p) { ctx.beginPath(); ctx.moveTo(hx + w * p, base - h * 0.66); ctx.lineTo(hx + w * p, base - h * 0.28); ctx.stroke(); });
+    poly(ctx, [[hx - w * 0.62, base - h + 6 * u], [hx - w * 0.22, base - h - H * 0.09], [hx + w * 0.22, base - h - H * 0.09], [hx + w * 0.62, base - h + 6 * u]], '#d8a83f');
+    ctx.save(); ctx.strokeStyle = '#a97a24'; ctx.lineWidth = 3 * u;
+    for (var t = -0.52; t <= 0.52; t += 0.04) { ctx.beginPath(); ctx.moveTo(hx + w * t * 0.45, base - h - H * 0.086); ctx.lineTo(hx + w * t * 1.16, base - h + 2 * u); ctx.stroke(); }
+    ctx.restore();
+    [[0.04, 0.7, 1], [0.1, 0.715, 0.7]].forEach(function (p) { oval(ctx, W * p[0], H * p[1], 34 * u * p[2], 36 * u * p[2], '#b4532a'); oval(ctx, W * p[0], H * p[1] - 36 * u * p[2], 20 * u * p[2], 7 * u * p[2], '#8f3f1f'); });
+  }
+
+  function counter(ctx, W, H, n) {
+    var u = Math.min(W, H) / 720, horizon = H * 0.56, x = W * (n ? 0.76 : 0.24), w = W * 0.44;
+    ctx.lineWidth = 4 * u; ctx.strokeStyle = INK;
+    poly(ctx, [[x - w / 2, horizon - 20 * u], [x + w / 2, horizon - 20 * u], [x + w / 2, horizon + 60 * u], [x - w / 2, horizon + 60 * u]], '#9a6a3c');
+    var goods = n ? ['#f97316', '#84cc16', '#dc2626'] : ['#a855f7', '#facc15', '#22c55e'];
+    for (var k = 0; k < 15; k++) oval(ctx, x - w * 0.4 + (k % 5) * w * 0.2, horizon - 34 * u - Math.floor(k / 5) * 20 * u, 22 * u, 18 * u, goods[k % 5 % 3]);
+  }
+
+  function bazaar(ctx, W, H) {
+    var u = Math.min(W, H) / 720, horizon = H * 0.56;
+    var sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#ffd9a0'); sky.addColorStop(1, '#fff3dc');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    var ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#c9a070'); ground.addColorStop(1, '#a67c4e');
+    ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H);
+    ctx.lineWidth = 4 * u; ctx.strokeStyle = INK;
+    [[0.24, '#dc2626'], [0.76, '#15803d']].forEach(function (stall, n) {
+      var x = W * stall[0], w = W * 0.44, top = H * 0.36;
+      [-1, 1].forEach(function (s) { tube(ctx, [[x + s * w * 0.46, horizon + 40 * u], [x + s * w * 0.46, top]], 12 * u, '#7c5130'); });
+      for (var i = 0; i < 6; i++) poly(ctx, [[x - w / 2 + i * w / 6, top - 60 * u], [x - w / 2 + (i + 1) * w / 6, top - 60 * u], [x - w / 2 + (i + 1) * w / 6, top], [x - w / 2 + (i + 0.5) * w / 6, top + 22 * u], [x - w / 2 + i * w / 6, top]], i % 2 ? '#fff7ed' : stall[1]);
+      counter(ctx, W, H, n);
+    });
+    [[0.08, 0.72], [0.9, 0.74]].forEach(function (p) { oval(ctx, W * p[0], H * p[1], 52 * u, 66 * u, '#d6bd8a'); oval(ctx, W * p[0], H * p[1] - 62 * u, 30 * u, 12 * u, '#fef3c7'); });
+  }
+
+  function stove(ctx, x, y, u, t) { // clay stove with a pot, flames and steam
+    ctx.lineWidth = 4 * u; ctx.strokeStyle = INK;
+    poly(ctx, [[x - 62 * u, y], [x - 50 * u, y - 52 * u], [x + 50 * u, y - 52 * u], [x + 62 * u, y]], '#b4633a');
+    oval(ctx, x, y - 12 * u, 24 * u, 20 * u, '#2b1206');
+    [-12, 0, 12].forEach(function (dx, i) { var h = (20 + Math.sin(t * 11 + i * 2) * 8) * u; ctx.fillStyle = i === 1 ? '#fde047' : '#f97316'; ctx.beginPath(); ctx.ellipse(x + dx * u, y - h / 2 - 2 * u, 7 * u, h / 2, 0, 0, 7); ctx.fill(); });
+    oval(ctx, x, y - 76 * u, 54 * u, 32 * u, '#3f3f46'); oval(ctx, x, y - 102 * u, 38 * u, 9 * u, '#71717a');
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 7 * u; ctx.lineCap = 'round';
+    [-18, 16].forEach(function (dx, i) { var rise = (t * 34 + i * 30) % 90; ctx.globalAlpha = 1 - rise / 90; ctx.beginPath(); ctx.moveTo(x + dx * u, y - (112 + rise) * u); ctx.quadraticCurveTo(x + (dx + 16) * u, y - (130 + rise) * u, x + dx * u, y - (148 + rise) * u); ctx.stroke(); });
+    ctx.restore();
+  }
+
+  /* Where everybody is and what they are doing at one line of a scene. */
+  function staging(scene, index) {
+    var people = {};
+    scene.cast.forEach(function (name) {
+      var first = scene.beats.find(function (b) { return b.move && b.move.who === name && (b.move.type === 'enter' || b.move.type === 'leave'); });
+      var state = { here: !(first && first.move.type === 'enter'), sit: false, task: null, back: false };
+      for (var i = 0; i <= index; i++) {
+        var beat = scene.beats[i], move = beat.move && beat.move.who === name ? beat.move : null;
+        if (beat.speaker === name) { state.here = true; state.back = false; }
+        if (!move) { if (i > 0 && scene.beats[i - 1].move && scene.beats[i - 1].move.who === name && scene.beats[i - 1].move.type === 'leave' && beat.speaker !== name) state.here = false; continue; }
+        var now = i === index;
+        if (move.type === 'enter') { state.here = true; state.sit = false; state.task = null; state.back = false; if (now) state.moving = move; }
+        if (move.type === 'leave') { state.sit = false; state.task = null; if (now) { state.here = true; state.moving = move; } else state.here = false; }
+        if (move.type === 'sit') state.sit = true;
+        if (move.type === 'stand') { state.sit = false; state.task = null; }
+        if (move.type === 'turn') state.back = true;
+        if (move.type === 'front') state.back = false;
+        if (move.type === 'cook') { state.task = 'cook'; state.sit = true; state.back = false; }
+        if (move.type === 'sweep') { state.task = 'sweep'; state.sit = false; state.back = false; }
+      }
+      // Someone who has left stays away until they come back or speak.
+      for (var j = index - 1; j >= 0; j--) {
+        var m = scene.beats[j].move;
+        if (scene.beats.slice(j + 1, index + 1).some(function (b) { return b.speaker === name || (b.move && b.move.who === name && b.move.type === 'enter'); })) break;
+        if (m && m.who === name && m.type === 'leave') { state.here = false; break; }
+      }
+      people[name] = state;
+    });
+    return people;
+  }
+
+  function villageFrame(ctx, plan, kit, t, now) {
+    var W = kit.W, H = kit.H, scene = now.scene, beat = now.beat, clock = kit.live ? kit.live.clock : t;
+    var tall = H > W, size = H * (tall ? 0.43 : 0.66), floor = H * 0.86, u = Math.min(W, H) / 720;
+    var index = scene.beats.indexOf(beat), stage = staging(scene, index);
+    var place = /market|shop/.test(scene.background) ? 'market' : /village|home|park|playground/.test(scene.background) ? 'yard' : scene.background;
+    var zoom = 1 + 0.09 * Math.min(1, now.inScene / now.sceneLength) + (beat.speaker ? 0.04 : 0);
+    // A strong feeling brings the camera closer, leaning towards the speaker, with the other still in view.
+    var focus = W / 2;
+    if (beat.speaker && /angry|surprised|sad/.test(beat.expression) && scene.cast.length < 3) {
+      var ease = Math.min(1, now.inBeat / 0.35), who = plan.cast.findIndex(function (m) { return m.name === beat.speaker; });
+      zoom += 0.16 * ease;
+      if (scene.cast.length > 1) focus += W * [0.07, -0.07, 0][Math.max(0, who) % 3] * ease;
+    }
+    ctx.save();
+    ctx.translate(W / 2, H * 0.7); ctx.scale(zoom, zoom); ctx.translate(-focus, -H * 0.7);
+    if (place === 'yard' || place === 'market') {
+      kit.places = kit.places || {};
+      if (!kit.places[place]) { var sheet = document.createElement('canvas'); sheet.width = W; sheet.height = H; (place === 'market' ? bazaar : courtyard)(sheet.getContext('2d'), W, H); kit.places[place] = sheet; }
+      ctx.drawImage(kit.places[place], 0, 0);
+    } else ctx.drawImage(kit.backgrounds[scene.background], 0, 0, W, H);
+
+    var number = function (name) { return Math.max(0, plan.cast.findIndex(function (m) { return m.name === name; })); };
+    var spots = scene.cast.map(function (n) { return W * (plan.cast.length === 1 ? 0.42 : [0.7, 0.3, 0.5][number(n) % 3]); });
+    var door = { x: W * 0.74, y: H * 0.645, scale: 0.5 };
+    var list = scene.cast.map(function (name, i) {
+      var st = stage[name], type = kit.people[name].type, x = spots[i], y = floor, scale = 1, walk = null, view = null;
+      if (!st.here) return null;
+      if (st.moving) {
+        var speed = st.moving.fast ? 0.6 : 1, go = Math.min(1, now.inBeat / (Math.min(beat.duration - 0.1, 2.6) * speed));
+        var leaving = st.moving.type === 'leave', away = leaving ? go : 1 - go; // 0 = at own spot, 1 = gone
+        var side = x < W / 2 ? -1 : 1, viaDoor = st.moving.door && place === 'yard';
+        var tx = viaDoor ? door.x : W / 2 + side * W * 0.75;
+        if (viaDoor) { y = floor + (door.y - floor) * away; scale = 1 + (door.scale - 1) * away; }
+        var nx = x + (tx - x) * away;
+        if (go < 1) { walk = clock * (st.moving.fast ? 14 : 8.5); view = viaDoor && leaving ? 'back' : (tx - x) * (leaving ? 1 : -1) < 0 ? 'left' : 'right'; }
+        if (leaving && go >= 1) return null;
+        x = nx;
+      }
+      return { name: name, type: type, i: number(name), st: st, x: x, y: y, scale: scale, walk: walk, view: view };
+    }).filter(Boolean);
+
+    if (place === 'market') { // the shopkeeper behind the left stall
+      ctx.save(); ctx.translate(W * 0.16, H * 0.64); ctx.scale(size * 0.66 / 1000, size * 0.66 / 1000);
+      person(ctx, { woman: false, colors: { skin: '#b9794f', shirt: '#f1f5f9', lungi: '#475569', check: '#cbd5e1' }, view: 'right', armL: { upper: 0.2, fore: 0.6 }, armR: { upper: 0.2, fore: 0.9 }, talk: 0, mood: 'happy', blink: (clock + 1) % 3.1 < 0.13 });
+      ctx.restore();
+      counter(ctx, W, H, 0);
+    }
+
+    list.sort(function (a, b) { return a.y - b.y; }).forEach(function (who) {
+      var others = list.filter(function (o) { return o !== who; });
+      var toward = others.length ? (others[0].x > who.x ? 1 : -1) : who.x < W / 2 ? 1 : -1;
+      var st = who.st, talking = beat.speaker === who.name, cooking = st.task === 'cook' && !who.walk;
+      var outer = who.x < W / 2 ? -1 : 1;
+      if (cooking) stove(ctx, who.x + outer * size * 0.2, who.y + 6 * u, u * (tall ? 1 : 0.9), clock);
+      if (who.type === 'cat' || who.type === 'dog') {
+        var pet = kit.sprites[who.name + '|' + expressionFor(beat, who.name)];
+        drawCharacter(ctx, pet, art.WIDTH[kit.people[who.name].appearance.bodyShape], art.pose(who.walk != null ? 'walking' : talking ? 'talking' : 'idle', clock), who.x, who.y, size * 0.75);
+        return;
+      }
+      var view = who.view || (st.back ? 'back' : cooking && !talking ? (outer > 0 ? 'right' : 'left') : others.length ? (toward > 0 ? 'right' : 'left') : 'front');
+      var idle = 0.12 + Math.sin(clock * 1.5 + who.i) * 0.03;
+      var armL = { upper: idle, fore: idle * 0.6 }, armR = { upper: idle, fore: idle * 0.6 };
+      if (who.walk != null) { armL = { upper: -Math.sin(who.walk) * 0.5, fore: -Math.sin(who.walk) * 0.7 }; armR = { upper: -Math.sin(who.walk) * 0.5, fore: -Math.sin(who.walk) * 0.7 }; }
+      else if (cooking && !talking) { // stirring the pot
+        var stir = { upper: 0.75 + Math.sin(clock * 5) * 0.14, fore: 1.45 + Math.cos(clock * 5) * 0.22 };
+        if (outer > 0) armR = stir; else armL = stir;
+      } else if (st.task === 'sweep' && !talking) {
+        var brush = { upper: 0.45 + Math.sin(clock * 4) * 0.22, fore: 0.75 + Math.sin(clock * 4) * 0.3 };
+        if (toward > 0) armR = brush; else armL = brush;
+      } else if (talking) { // the hand nearer to the other person speaks too
+        var wave = Math.sin(clock * 3.2);
+        var gesture = { upper: 0.55 + wave * 0.2, fore: 1.55 + Math.sin(clock * 4.7) * 0.4 };
+        if (toward > 0) armR = gesture; else armL = gesture;
+        if (beat.expression === 'angry' || beat.expression === 'surprised') { armL = { upper: 0.9 + wave * 0.2, fore: 2 }; armR = { upper: 0.9 - wave * 0.2, fore: 2 }; }
+      }
+      if (beat.action === 'waving' && beat.subjects[0] === who.name) armR = { upper: 2.3, fore: 2.8 + Math.sin(clock * 9) * 0.5 };
+      var mood = beat.subjects.indexOf(who.name) >= 0 ? beat.expression : 'happy';
+      ctx.save(); ctx.translate(who.x, who.y); ctx.scale(size * who.scale / 1000, size * who.scale / 1000);
+      var hand = person(ctx, {
+        woman: who.type === 'girl', colors: CLOTHES[who.i % 2][who.type === 'girl' ? 'woman' : 'man'], view: view, sit: st.sit && who.walk == null, walk: who.walk,
+        armL: armL, armR: armR, talk: talking ? openness(kit, beat, now.inBeat) : 0, mood: mood, blink: (clock + who.i * 1.4) % 3.4 < 0.14,
+        tilt: talking ? Math.sin(clock * 2.6) * 0.05 : 0
+      });
+      if (st.task === 'sweep' && hand) { var tip = [hand[0] + toward * 150, -10]; tube(ctx, [[hand[0], hand[1]], tip], 14, '#a67a3f'); poly(ctx, [[tip[0] - 8, tip[1] - 30], [tip[0] + toward * 110, tip[1] - 6], [tip[0] + toward * 90, tip[1] + 12]], '#d6b25e'); }
+      ctx.restore();
+    });
+    if (kit.animals && place === 'yard') flock(ctx, kit, clock);
+    ctx.restore();
+  }
+
+  function titleCard(ctx, kit, title, t) {
+    var W = kit.W, H = kit.H, u = Math.min(W, H) / 720;
+    var show = Math.min(1, t / 0.3, (2.4 - t) / 0.4);
+    if (!title || show <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = show;
+    ctx.font = '700 ' + Math.round(52 * u) + 'px "Noto Sans Bengali", system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var width = Math.min(W * 0.92, ctx.measureText(title).width + 70 * u), y = H * 0.16;
+    ctx.fillStyle = '#b91c1c'; ctx.beginPath(); ctx.roundRect((W - width) / 2, y - 50 * u, width, 100 * u, 24 * u); ctx.fill();
+    ctx.lineWidth = 6 * u; ctx.strokeStyle = '#fde68a'; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.fillText(title, W / 2, y, width - 40 * u);
+    ctx.restore();
+  }
+
   /* Draw the moment t (seconds). Pure drawing: the same t always gives the same picture. */
   function frame(ctx, plan, kit, t) {
     var now = locate(plan, t), W = kit.W, H = kit.H, scene = now.scene, beat = now.beat;
@@ -457,8 +851,9 @@
     tx = Math.min(W - W / 2 / zoom, Math.max(W / 2 / zoom, tx));
     ty = Math.min(H - H * 0.45 / zoom, Math.max(H * 0.55 / zoom, ty));
 
-    var picture = kit.puppet ? true : pictureFor(plan, kit, beat);
-    if (kit.puppet) puppet(ctx, plan, kit, t, now);
+    var picture = kit.village || kit.puppet ? true : pictureFor(plan, kit, beat);
+    if (kit.village) villageFrame(ctx, plan, kit, t, now);
+    else if (kit.puppet) puppet(ctx, plan, kit, t, now);
     else if (picture) still(ctx, kit, picture, Math.min(1, now.inBeat / beat.duration), beat, now.inBeat);
     else {
     ctx.save();
@@ -512,6 +907,8 @@
     }
 
     // Subtitle: only words that are said (dialogue, or a narration with a recorded voice), without names.
+    titleCard(ctx, kit, plan.title, kit.live ? kit.live.clock : t);
+
     if (kit.subtitles && (beat.speaker || beat.voiced)) {
       var size = Math.round(unit * 0.05);
       ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

@@ -11,7 +11,10 @@
 
   var SAMPLE = 'চরিত্র: মিতু = মেয়ে, রনি = ছেলে\nদৃশ্য: পার্ক\nমিতু হেঁটে আসে।\nমিতু (খুশি): চলো বল খেলি!\nরনি লাফ দেয়।\nরনি: বাহ, খুব মজা হবে!\nদৃশ্য: বাড়ি\nমিতু: বিদায় রনি!';
 
+  var VILLAGE = 'শিরোনাম: গ্রামের সংসার\nচরিত্র: রহিম = স্বামী, ময়না = স্ত্রী\nদৃশ্য: গ্রাম\nময়না রান্না করে।\nরহিম ঘর থেকে হেঁটে আসে।\nরহিম: ময়না, রান্না কি হলো?\nময়না (রাগ): ঘরে চাল নেই, রান্না হবে কী দিয়ে?\nরহিম (অবাক): বলো কী! আমি এখনই বাজারে যাই।\nময়না উঠে দাঁড়ায়।\nময়না: মাছও আনবে কিন্তু!\nরহিম বাজারে যায়।\nরহিম: ভাই, চাল আর একটা মাছ দেন।\nদৃশ্য: গ্রাম\nরহিম বাজার থেকে ফিরে আসে।\nময়না (খুশি): এই তো, এবার রান্না বসাই।\nময়না রান্না করতে বসে।\nরহিম ঘরে যায়।';
+
   var STORIES = [
+    ['village', '🏡 গ্রামের সংসার (হাঁটা, রান্না, বাজার)', VILLAGE],
     ['park', 'পার্কে খেলা (বাংলা)', SAMPLE],
     ['school', 'স্কুলের প্রথম দিন (বাংলা)', 'চরিত্র: তানি = মেয়ে, সামি = ছেলে\nদৃশ্য: বাড়ি\nতানি (খুশি): আজ আমার স্কুলের প্রথম দিন!\nদৃশ্য: রাস্তা\nতানি হেঁটে যায়।\nদৃশ্য: স্কুল\nসামি: হ্যালো, আমার নাম সামি।\nতানি: আমি তানি। চলো বন্ধু হই!\nসামি খুশিতে লাফ দেয়।\nদৃশ্য: ক্লাসরুম\nতানি: স্কুল আমার খুব ভালো লেগেছে।'],
     ['friends', 'বিড়াল আর কুকুর (বাংলা)', 'চরিত্র: মিনি = বিড়াল, টমি = কুকুর\nদৃশ্য: বন\nমিনি (দুঃখ): আমি পথ হারিয়ে ফেলেছি।\nটমি দৌড়ে আসে।\nটমি: ভয় পেও না, আমি আছি।\nদৃশ্য: গ্রাম\nমিনি (অবাক): ওই তো আমার বাড়ি!\nমিনি খুশিতে লাফ দেয়।\nমিনি: ধন্যবাদ, বন্ধু!'],
@@ -401,6 +404,7 @@
             btn((old.mouths || {})[member.name] ? '👄 মুখ ✓' : '👄 মুখ দেখান', '', function () { mouthPicker(holder, old, member.name); }, 'পুতুলের মুখ: ' + member.name),
             btn(old.eyes ? '👁 চোখ ✓' : '👁 চোখ দেখান', '', function () { eyePicker(holder, old); }, 'পুতুলের চোখ: ' + member.name),
             btn(old.limbs ? '💪 হাত-পা ✓' : '💪 হাত-পা দেখান', '', function () { limbPicker(holder, old); }, 'পুতুলের হাত-পা: ' + member.name),
+            old.limbs ? btn('হাত-পা স্থির রাখুন', '', async function () { try { delete old.limbs; await storage.put('animations', old); showLines(); } catch (err) { fail(err); } }) : '',
             btn('⇋ উল্টান', '', async function () { try { old.flip = !old.flip; await storage.put('animations', old); showLines(); } catch (err) { fail(err); } }),
             btn('সরান', 'danger-text', async function () { try { await storage.remove('animations', old.id); showLines(); } catch (err) { fail(err); } }));
         }
@@ -651,7 +655,7 @@
       pick.addEventListener('change', function () {
         var found = STORIES.find(function (s) { return s[0] === pick.value; });
         if (!found) return;
-        state = Object.assign(fresh(), { ratio: state.ratio, style: state.style, seconds: 30, format: state.format, effects: state.effects, music: state.music, subtitles: state.subtitles, animals: state.animals, text: found[2] });
+        state = Object.assign(fresh(), { ratio: state.ratio, style: pick.value === 'village' ? 'village' : state.style === 'village' ? '2d' : state.style, seconds: 30, format: state.format, effects: state.effects, music: state.music, subtitles: state.subtitles, animals: state.animals, text: found[2] });
         UI.render();
       });
       return el('div', {}, el('label', { for: 'ready-story' }, 'তৈরি গল্প'), pick);
@@ -668,7 +672,7 @@
       el('details', {}, el('summary', {}, 'কীভাবে লিখবেন?'),
         el('p', {}, 'প্রতি লাইনে একটি বাক্য। সংলাপ: “নাম: কথা” বা “নাম (খুশি): কথা”। জায়গা বদলাতে: “দৃশ্য: স্কুল” বা “Scene: beach”। চরিত্রের ধরন: “চরিত্র: মিতু = মেয়ে, টমি = কুকুর”। Character Studio-তে একই নামে সেভ করা চরিত্র থাকলে সেটাই ব্যবহার হবে।')),
       el('div', { class: 'options' },
-        select('style', 'Video style', [['2d', '2D Cartoon'], ['3d', '3D-style (ছায়া ও গভীরতা)']]),
+        select('style', 'Video style', [['2d', '2D Cartoon'], ['3d', '3D-style (ছায়া ও গভীরতা)'], ['village', 'গ্রামের কার্টুন (হাঁটা-বসা-রান্না)']]),
         select('ratio', 'Aspect ratio', [['9:16', '9:16 Vertical'], ['16:9', '16:9 Landscape']]),
         select('seconds', 'Duration', [[15, '15 সেকেন্ড'], [20, '20 সেকেন্ড'], [25, '25 সেকেন্ড'], [30, '30 সেকেন্ড']]),
         select('format', 'File type', formatList.length ? formatList : [['webm', 'Not supported']])),
