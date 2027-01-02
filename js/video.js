@@ -91,7 +91,7 @@
     }
     for (var s = 0; s < plan.scenes.length; s++) {
       var scene = plan.scenes[s];
-      if (!backgrounds[scene.background]) backgrounds[scene.background] = await load(assets.backgroundSvg(scene.background, W, H));
+      if (!backgrounds[scene.background]) backgrounds[scene.background] = await load(assets.backgroundSvg(scene.background === 'duo' ? 'bedroom' : scene.background, W, H));
       for (var p = 0; p < scene.props.length; p++) if (!propImages[scene.props[p]]) propImages[scene.props[p]] = await load(assets.objectSvg(scene.props[p]));
       for (var b = 0; b < scene.beats.length; b++) {
         for (var n = 0; n < scene.cast.length; n++) {
@@ -101,7 +101,8 @@
         }
       }
     }
-    return { W: W, H: H, village: options.style === 'village', subtitles: !!options.subtitles, animals: !!options.animals, shaded: shaded, backgrounds: backgrounds, props: propImages, sprites: sprites, people: people };
+    var cast = options.style === 'cast' && root.CCCast ? await root.CCCast.prepare(plan, options) : null;
+    return { cast: cast, W: W, H: H, village: options.style === 'village', subtitles: !!options.subtitles, animals: !!options.animals, shaded: shaded, backgrounds: backgrounds, props: propImages, sprites: sprites, people: people };
   }
 
   function expressionFor(beat, name) {
@@ -713,10 +714,12 @@
         if (beat.speaker === name) { state.here = true; state.back = false; }
         if (!move) { if (i > 0 && scene.beats[i - 1].move && scene.beats[i - 1].move.who === name && scene.beats[i - 1].move.type === 'leave' && beat.speaker !== name) state.here = false; continue; }
         var now = i === index;
-        if (move.type === 'enter') { state.here = true; state.sit = false; state.task = null; state.back = false; if (now) state.moving = move; }
-        if (move.type === 'leave') { state.sit = false; state.task = null; if (now) { state.here = true; state.moving = move; } else state.here = false; }
-        if (move.type === 'sit') state.sit = true;
-        if (move.type === 'stand') { state.sit = false; state.task = null; }
+        if (move.type === 'enter') { state.here = true; state.lie = false; state.sit = false; state.task = null; state.back = false; if (now) state.moving = move; }
+        if (move.type === 'leave') { state.lie = false; state.sit = false; state.task = null; if (now) { state.here = true; state.moving = move; } else state.here = false; }
+        if (move.type === 'sit') { state.sit = true; state.lie = false; }
+        if (move.type === 'stand') { state.sit = false; state.task = null; state.lie = false; }
+        if (move.type === 'eat' || move.type === 'read') { state.task = move.type; state.sit = true; state.lie = false; state.back = false; }
+        if (move.type === 'lie') { state.lie = true; state.sit = false; state.task = null; state.back = false; }
         if (move.type === 'turn') state.back = true;
         if (move.type === 'front') state.back = false;
         if (move.type === 'cook') { state.task = 'cook'; state.sit = true; state.back = false; }
@@ -883,9 +886,10 @@
 
     // The user's own pictures come first, then the chosen style.
     var own = kit.puppet ? null : pictureFor(plan, kit, beat);
-    var picture = kit.puppet || own || kit.village;
+    var picture = kit.puppet || own || kit.cast || kit.village;
     if (kit.puppet) puppet(ctx, plan, kit, t, now);
     else if (own) still(ctx, kit, own, Math.min(1, now.inBeat / beat.duration), beat, now.inBeat);
+    else if (kit.cast) root.CCCast.frame(ctx, plan, kit, t, now);
     else if (kit.village) villageFrame(ctx, plan, kit, t, now);
     else {
     ctx.save();
@@ -1040,5 +1044,6 @@
     }
   }
 
-  root.CCVideo = { prepare: prepare, frame: frame, record: record, formats: formats, mouth: mouth, levels: levels, blink: blink, bend: bend };
+  root.CCVideo = { prepare: prepare, frame: frame, record: record, formats: formats, mouth: mouth, levels: levels, blink: blink, bend: bend,
+    openness: openness, staging: staging, courtyard: courtyard, bazaar: bazaar, stove: stove, flock: flock, drawCharacter: drawCharacter, expressionFor: expressionFor };
 })(window);

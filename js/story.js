@@ -7,6 +7,7 @@
   function words(list) { return list.split('|').map(N); }
 
   var PLACES = [
+    ['duo', 'সখীদের ঘর|সখিদের ঘর|friends room'],
     ['classroom', 'classroom|ক্লাসরুম|ক্লাস|শ্রেণিকক্ষ'], ['school', 'school|স্কুল|বিদ্যালয়'], ['bedroom', 'bedroom|শোবার ঘর|বিছানা|শয়নকক্ষ'],
     ['playground', 'playground|খেলার মাঠ|মাঠে|মাঠ'], ['park', 'park|garden|পার্ক|বাগান'], ['village', 'village|গ্রাম'], ['city', 'city|street|road|শহর|রাস্তা'],
     ['restaurant', 'restaurant|hotel|রেস্টুরেন্ট|রেস্তোরাঁ|হোটেল'], ['forest', 'forest|jungle|বন|জঙ্গল'], ['beach', 'beach|sea|সমুদ্র|সৈকত'],
@@ -52,7 +53,8 @@
 
   // Stage directions, looked for in narration and in the (brackets) of a spoken line. Order matters.
   var MOVES = matcher([
-    ['cook', 'cook|cooks|cooking|রান্না'], ['sweep', 'sweep|sweeps|works|ঝাড়ু|কাজ কর|ধান ঝাড়'],
+    ['cook', 'cook|cooks|cooking|রান্না'], ['lie', 'lies down|lying|sleeps|sleeping|শুয়ে|শোয়|শুলো|শুল|ঘুমা'],
+    ['eat', 'eats|eating|eat|খায়|খাচ্ছে|খেতে|খাবার খা|ভাত খা|চা খা|নাস্তা করে'], ['read', 'reads|reading|বই পড়|পড়াশোনা|পড়তে|পড়ছে|পড়া করে|চিঠি পড়|পড়ে।'], ['sweep', 'sweep|sweeps|works|ঝাড়ু|কাজ কর|ধান ঝাড়'],
     ['front', 'turns around to face|faces|সামনে ঘোর|সামনে ফির|ফিরে তাকা'], ['turn', 'turns back|turns around|পেছন ফির|পিছন ফির|পেছন ফের|পিছন ফের|পেছনে ঘোর|পিছনে ঘোর|উল্টো ঘোর'],
     ['stand', 'stands|stand up|gets up|দাঁড়া|উঠে|উঠল|উঠলো'], ['enter', 'enters|comes|came|arrives|walks in|returns|আসে|আসল|আসলো|এলো|এল|এসে|ঢোকে|ঢুকল|ফিরল|ফিরলো|ফেরে'],
     ['leave', 'leaves|goes|went|walks away|runs away|যায়|যাচ্ছে|গেল|গেলো|চলে|বেরিয়ে'], ['sit', 'sits|sit|sat|বসে|বসল|বসলো|বসা']
@@ -110,7 +112,7 @@
         if (!sentence) return;
         var place = find(places, sentence), type = find(MOVES, sentence), goingTo = null;
         if (!scene) open(place);
-        else if (place && place !== scene.background && !FROM.test(sentence) && type !== 'cook' && !(place === 'home' && (type === 'leave' || type === 'enter'))) {
+        else if (place && place !== scene.background && !FROM.test(sentence) && type !== 'cook' && type !== 'lie' && type !== 'eat' && type !== 'read' && !(place === 'home' && (type === 'leave' || type === 'enter'))) {
           if (!scene.beats.length) scene.background = place;
           else if (type === 'leave') goingTo = place; // walk out of this scene first, then arrive at the new one
           else open(place);
@@ -162,7 +164,8 @@
       b.key = (b.speaker || '') + '|' + b.text; // stays the same when other lines change
       var share = seconds * (b.text.length + 14) / total, clip = clipSeconds && clipSeconds[b.key];
       var walks = b.move && (b.move.type === 'enter' || b.move.type === 'leave');
-      b.duration = Math.max(walks ? 2.6 : 1.6, share, clip ? clip + 0.4 : 0);
+      var busy = b.move && /eat|read|lie/.test(b.move.type);
+      b.duration = Math.max(walks ? 2.6 : busy ? 2.4 : 1.6, share, clip ? clip + 0.4 : 0);
     });
     parsed.beats = beats;
     parsed.duration = beats.reduce(function (sum, b) { return sum + b.duration; }, 0);

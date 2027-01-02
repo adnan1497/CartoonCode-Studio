@@ -14,8 +14,17 @@
   var VILLAGE = 'শিরোনাম: গ্রামের সংসার\nচরিত্র: রহিম = স্বামী, ময়না = স্ত্রী\nদৃশ্য: গ্রাম\nময়না রান্না করে।\nরহিম ঘর থেকে হেঁটে আসে।\nরহিম: ময়না, রান্না কি হলো?\nময়না (রাগ): ঘরে চাল নেই, রান্না হবে কী দিয়ে?\nরহিম (অবাক): বলো কী! আমি এখনই বাজারে যাই।\nময়না উঠে দাঁড়ায়।\nময়না: মাছও আনবে কিন্তু!\nরহিম বাজারে যায়।\nরহিম: ভাই, চাল আর একটা মাছ দেন।\nদৃশ্য: গ্রাম\nরহিম বাজার থেকে ফিরে আসে।\nময়না (খুশি): এই তো, এবার রান্না বসাই।\nময়না রান্না করতে বসে।\nরহিম ঘরে যায়।';
 
   var STORIES = [
-    ['village', '🏡 গ্রামের সংসার (হাঁটা, রান্না, বাজার)', VILLAGE],
-    ['nonod', '👭 ভাবি ও ননদ (ঝগড়া)', 'শিরোনাম: ভাঙা কলস\nচরিত্র: ভাবি = স্ত্রী, ননদ = মেয়ে\nদৃশ্য: গ্রাম\nভাবি (রাগ): আমার নতুন কলসটা কে ভাঙল?\nননদ (অবাক): আমি তো কিছুই জানি না ভাবি!\nভাবি (রাগ): ঘরে তুমি ছাড়া আর কে ছিল?\nননদ (দুঃখ): আমি তো পুকুরে গিয়েছিলাম।\nভাবি: তাহলে ভাঙল কে?\nননদ: ওই দেখো, বিড়ালটা পালাচ্ছে!\nভাবি (অবাক): হায় হায়, আমি তোমাকেই বকলাম!\nননদ (খুশি): এবার তাহলে পিঠা খাওয়াও।'],
+    ['art-home', '🚶 ঘরে ফেরা (হাঁটা, বসা, পেছন ফেরা)', 'শিরোনাম: ঘরে ফেরা\nচরিত্র: আরিফ = স্বামী, প্রিয়া = স্ত্রী\nদৃশ্য: গ্রাম\nপ্রিয়া হেঁটে আসে।\nআরিফ হেঁটে আসে।\nআরিফ: প্রিয়া, একটু পানি দাও তো।\nপ্রিয়া (হাসতে হাসতে): আগে বসো, জিরিয়ে নাও।\nআরিফ বসে।\nআরিফ (খুশি): আহ, কী শান্তি!\nআরিফ উঠে দাঁড়ায়।\nআরিফ (অবাক): এই যা, দোকানে ব্যাগ ফেলে এসেছি!\nপ্রিয়া (রাগ): তোমার যত ভুল!\nআরিফ ঘরে যায়।'],
+    ['art-village', '🏡 গ্রামের সংসার (রান্না, বাজার, খাওয়া)', 'শিরোনাম: গ্রামের সংসার\nচরিত্র: আরিফ = স্বামী, প্রিয়া = স্ত্রী\nদৃশ্য: গ্রাম\nপ্রিয়া রান্না করে।\nআরিফ ঘর থেকে হেঁটে আসে।\nআরিফ: প্রিয়া, রান্না কি হলো?\nপ্রিয়া (রাগ): ঘরে চাল নেই, রান্না হবে কী দিয়ে?\nআরিফ (অবাক): বলো কী! আমি বাজারে যাচ্ছি।\nআরিফ বাজারে যায়।\nআরিফ: ভাই, ভালো চাল দেন।\nদৃশ্য: বাড়ি\nআরিফ বাজার থেকে ফিরে আসে।\nআরিফ খেতে বসে।\nআরিফ (খুশি): আহা, তোমার রান্নার তুলনা নেই!\nপ্রিয়া (হাসতে হাসতে): আর বলতে হবে না!'],
+    ['art-nonod', '👭 ভাবি ও ননদ (ঝগড়া)', 'শিরোনাম: ভাঙা কলস\nচরিত্র: রুমকি ভাবি = স্ত্রী, অনন্যা = মেয়ে\nদৃশ্য: গ্রাম\nরুমকি ভাবি (রাগ): আমার নতুন কলসটা কে ভাঙল?\nঅনন্যা (অবাক): আমি তো কিছুই জানি না ভাবি!\nরুমকি ভাবি (রাগ): ঘরে তুমি ছাড়া আর কে ছিল?\nঅনন্যা (দুঃখ): আমি তো পুকুরে গিয়েছিলাম।\nরুমকি ভাবি: তাহলে ভাঙল কে?\nঅনন্যা: ওই দেখো, বিড়ালটা পালাচ্ছে!\nরুমকি ভাবি (অবাক): হায় হায়, আমি তোমাকেই বকলাম!\nঅনন্যা (হাসতে হাসতে): এবার তাহলে পিঠা খাওয়াও।'],
+    ['study', '📖 পড়া আর খাওয়া', 'শিরোনাম: পরীক্ষার আগের রাত\nচরিত্র: আরিফ = ছেলে, অনন্যা = মেয়ে\nদৃশ্য: বাড়ি\nআরিফ বই পড়ে।\nঅনন্যা ঘরে আসে।\nঅনন্যা: ভাইয়া, ভাত খাবে না?\nআরিফ: কাল আমার পরীক্ষা, পরে খাবো।\nঅনন্যা (রাগ): না, এখনই খেতে হবে!\nআরিফ খেতে বসে।\nআরিফ (খুশি): বাহ, ইলিশ মাছ! আগে বলবে না?\nঅনন্যা (হাসতে হাসতে): খাবারের নাম শুনেই পড়া শেষ!'],
+    ['night', '🛏️ শুয়ে শুয়ে গল্প', 'শিরোনাম: রাতের গল্প\nচরিত্র: আরিফ = স্বামী, প্রিয়া = স্ত্রী\nদৃশ্য: শোবার ঘর\nআরিফ শুয়ে পড়ে।\nপ্রিয়া শুয়ে পড়ে।\nপ্রিয়া: শুনছো, কাল বাবার বাড়ি যাবো।\nআরিফ (অবাক): আবার? গত সপ্তাহেই না গেলে!\nপ্রিয়া (দুঃখ): মায়ের কথা খুব মনে পড়ছে গো।\nআরিফ: আচ্ছা, আমিও সাথে যাবো।\nপ্রিয়া (খুশি): সত্যি? তুমি কত ভালো!'],
+    ['duo', '😂 দুই সখীর আড্ডা (বিছানায়)', 'শিরোনাম: দুই সখী\nচরিত্র: শিউলি = মেয়ে, মালা = মেয়ে\nদৃশ্য: সখীদের ঘর\nশিউলি: জানিস, কাল কী হয়েছে?\nমালা (অবাক): কী হয়েছে রে?\nশিউলি (হাসতে হাসতে): দুলাভাই চিনি ভেবে চায়ে লবণ দিয়েছে!\nমালা (হাসতে হাসতে): তারপর?\nশিউলি: তারপর নিজেই খেয়ে বলে, দারুণ হয়েছে!\nমালা (হাসতে হাসতে): আর পারি না, পেট ব্যথা হয়ে গেল!'],
+    ['meet', '👋 নতুন বন্ধু (হেঁটে আসা, যাওয়া)', 'শিরোনাম: প্রথম দেখা\nচরিত্র: তানভীর = ছেলে, অনন্যা = মেয়ে\nদৃশ্য: পার্ক\nঅনন্যা হেঁটে আসে।\nতানভীর হেঁটে আসে।\nতানভীর (খুশি): হ্যালো, আমি তানভীর।\nঅনন্যা: আমি অনন্যা। আপনি কি এখানে নতুন?\nতানভীর: হ্যাঁ, গতকালই এসেছি।\nঅনন্যা (হাসতে হাসতে): তাহলে চলুন, আপনাকে গ্রামটা দেখাই।\nতানভীর (খুশি): চলুন!\nঅনন্যা চলে যায়।\nতানভীর চলে যায়।'],
+    ['market', '🐟 বাজারে দরদাম', 'শিরোনাম: মাছের দাম\nচরিত্র: আরিফ = স্বামী, তানভীর = ছেলে\nদৃশ্য: বাজার\nআরিফ হেঁটে আসে।\nআরিফ: ভাই, ইলিশ কত করে?\nতানভীর: মাত্র দুই হাজার টাকা কেজি!\nআরিফ (অবাক): দুই হাজার! মাছ না সোনা?\nতানভীর (হাসতে হাসতে): আজকাল দুটোই এক দাম ভাই।\nআরিফ (দুঃখ): তাহলে আধা কেজি শুঁটকিই দাও।'],
+    ['english', 'A surprise gift (English)', 'Characters: Ananya = girl, Tanvir = boy\nScene: home\nAnanya reads a book.\nTanvir enters the house.\nTanvir (happy): Guess what I brought for you!\nAnanya (surprised): For me? What is it?\nTanvir: Your favourite sweets.\nAnanya (happy): You are the best brother ever!'],
+    ['village', '🏡 গ্রামের সংসার (হাঁটা, রান্না, বাজার) · পুরোনো', VILLAGE],
+    ['nonod', '👭 ভাবি ও ননদ (ঝগড়া) · পুরোনো', 'শিরোনাম: ভাঙা কলস\nচরিত্র: ভাবি = স্ত্রী, ননদ = মেয়ে\nদৃশ্য: গ্রাম\nভাবি (রাগ): আমার নতুন কলসটা কে ভাঙল?\nননদ (অবাক): আমি তো কিছুই জানি না ভাবি!\nভাবি (রাগ): ঘরে তুমি ছাড়া আর কে ছিল?\nননদ (দুঃখ): আমি তো পুকুরে গিয়েছিলাম।\nভাবি: তাহলে ভাঙল কে?\nননদ: ওই দেখো, বিড়ালটা পালাচ্ছে!\nভাবি (অবাক): হায় হায়, আমি তোমাকেই বকলাম!\nননদ (খুশি): এবার তাহলে পিঠা খাওয়াও।'],
     ['park', 'পার্কে খেলা (বাংলা)', SAMPLE],
     ['school', 'স্কুলের প্রথম দিন (বাংলা)', 'চরিত্র: তানি = মেয়ে, সামি = ছেলে\nদৃশ্য: বাড়ি\nতানি (খুশি): আজ আমার স্কুলের প্রথম দিন!\nদৃশ্য: রাস্তা\nতানি হেঁটে যায়।\nদৃশ্য: স্কুল\nসামি: হ্যালো, আমার নাম সামি।\nতানি: আমি তানি। চলো বন্ধু হই!\nসামি খুশিতে লাফ দেয়।\nদৃশ্য: ক্লাসরুম\nতানি: স্কুল আমার খুব ভালো লেগেছে।'],
     ['friends', 'বিড়াল আর কুকুর (বাংলা)', 'চরিত্র: মিনি = বিড়াল, টমি = কুকুর\nদৃশ্য: বন\nমিনি (দুঃখ): আমি পথ হারিয়ে ফেলেছি।\nটমি দৌড়ে আসে।\nটমি: ভয় পেও না, আমি আছি।\nদৃশ্য: গ্রাম\nমিনি (অবাক): ওই তো আমার বাড়ি!\nমিনি খুশিতে লাফ দেয়।\nমিনি: ধন্যবাদ, বন্ধু!'],
@@ -119,7 +128,7 @@
   function url(blob) { var u = URL.createObjectURL(blob); urls.push(u); return u; }
   function fail(err) { console.error(err); toast(err && err.name === 'ValidationError' ? err.message : root.CCUI.storageMessage(err)); }
 
-  function fresh() { return { id: null, projectId: null, text: '', cast: {}, ratio: '9:16', style: '2d', seconds: 20, format: 'webm', effects: true, music: true, subtitles: false, animals: false }; }
+  function fresh() { return { artDefault: true, id: null, projectId: null, text: '', cast: {}, ratio: '9:16', style: 'cast', seconds: 20, format: 'webm', effects: true, music: true, subtitles: false, animals: false }; }
 
   async function allStories() { return (await storage.getAll('animations')).filter(function (r) { return r.kind === 'story'; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; }); }
   async function allVideos() { return (await storage.getAll('animations')).filter(function (r) { return r.kind === 'video'; }).sort(function (a, b) { return b.createdAt - a.createdAt; }); }
@@ -186,6 +195,7 @@
   async function panel() {
     var UI = root.CCUI;
     if (!state) state = (await allStories())[0] || fresh();
+    if (!state.artDefault) { state.style = 'cast'; state.artDefault = true; } // the built-in pictures are the normal look now
     var box = el('textarea', { id: 'story-text', rows: '8', maxlength: '2000', placeholder: 'গল্প লিখুন বা Write your story…' });
     box.value = state.text;
     box.addEventListener('input', function () { state.text = box.value; });
@@ -500,6 +510,10 @@
         plan.cast.forEach(function (member, i) {
           var pick = el('select', { id: 'cast-' + i });
           pick.append(el('option', { value: '' }, 'নিজে থেকে (' + root.CCArt.OPTIONS.type[member.type] + ')'));
+          Object.keys(root.CCCast.PEOPLE).forEach(function (k) {
+            var art = root.CCCast.PEOPLE[k];
+            if (art.type === member.type && !art.hidden) pick.append(el('option', { value: 'art:' + k }, 'আমার ছবি: ' + art.label));
+          });
           Object.keys(LOOKS).forEach(function (k) { pick.append(el('option', { value: k }, LOOKS[k][0])); });
           saved.forEach(function (c) { pick.append(el('option', { value: 'saved:' + c.id }, 'আমার চরিত্র: ' + c.name)); });
           pick.value = state.cast[member.name] || '';
@@ -583,7 +597,7 @@
       if (plan.duration > 90) { var long = new Error('ভিডিও ৯০ সেকেন্ডের বেশি হচ্ছে। গল্প ছোট করুন।'); long.name = 'ValidationError'; throw long; }
       var saved = await root.CCCharacters.list(), people = {};
       plan.cast.forEach(function (m) { var c = lookCharacter((state.cast || {})[m.name], saved); if (c) people[m.name] = c; });
-      var kit = await video.prepare(plan, Object.assign({}, state, { people: people }));
+      var kit = await video.prepare(plan, Object.assign({}, state, { people: people, choices: state.cast }));
       var shots = await pictures(), loaded = {};
       for (var at in shots) {
           var frames = [], list = [shots[at].blob].concat(shots[at].more || []);
@@ -739,7 +753,7 @@
       pick.addEventListener('change', function () {
         var found = STORIES.find(function (s) { return s[0] === pick.value; });
         if (!found) return;
-        state = Object.assign(fresh(), { ratio: state.ratio, style: pick.value === 'village' || pick.value === 'nonod' ? 'village' : state.style === 'village' ? '2d' : state.style, seconds: 30, format: state.format, effects: state.effects, music: state.music, subtitles: state.subtitles, animals: state.animals, text: found[2] });
+        state = Object.assign(fresh(), { ratio: state.ratio, style: pick.value === 'village' || pick.value === 'nonod' ? 'village' : 'cast', seconds: 30, format: state.format, effects: state.effects, music: state.music, subtitles: state.subtitles, animals: state.animals, text: found[2] });
         UI.render();
       });
       return el('div', {}, el('label', { for: 'ready-story' }, 'তৈরি গল্প'), pick);
@@ -756,7 +770,7 @@
       el('details', {}, el('summary', {}, 'কীভাবে লিখবেন?'),
         el('p', {}, 'প্রতি লাইনে একটি বাক্য। সংলাপ: “নাম: কথা” বা “নাম (খুশি): কথা”। জায়গা বদলাতে: “দৃশ্য: স্কুল” বা “Scene: beach”। চরিত্রের ধরন: “চরিত্র: মিতু = মেয়ে, টমি = কুকুর”। Character Studio-তে একই নামে সেভ করা চরিত্র থাকলে সেটাই ব্যবহার হবে।')),
       el('div', { class: 'options' },
-        select('style', 'Video style', [['2d', '2D Cartoon'], ['3d', '3D-style (ছায়া ও গভীরতা)'], ['village', 'গ্রামের কার্টুন (হাঁটা-বসা-রান্না)']]),
+        select('style', 'Video style', [['cast', 'আমার কার্টুন চরিত্র'], ['2d', '2D Cartoon'], ['3d', '3D-style (ছায়া ও গভীরতা)'], ['village', 'গ্রামের কার্টুন (হাঁটা-বসা-রান্না)']]),
         select('ratio', 'Aspect ratio', [['9:16', '9:16 Vertical'], ['16:9', '16:9 Landscape']]),
         select('seconds', 'Duration', [[15, '15 সেকেন্ড'], [20, '20 সেকেন্ড'], [25, '25 সেকেন্ড'], [30, '30 সেকেন্ড']]),
         select('format', 'File type', formatList.length ? formatList : [['webm', 'Not supported']])),
