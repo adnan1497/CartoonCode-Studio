@@ -193,9 +193,9 @@
       var own = (kit.pictures || {})[keys[i]];
       first = first || own;
       if (own && own !== current) { current = own; since = i; }
-      if (plan.beats[i] === beat) return current ? { image: current.image, mouths: current.mouths, turn: i - since } : null;
+      if (plan.beats[i] === beat) return current ? { image: current.image, frames: current.frames, mouths: current.mouths, turn: i - since } : null;
     }
-    return first ? { image: first.image, mouths: first.mouths, turn: 0 } : null;
+    return first ? { image: first.image, frames: first.frames, mouths: first.mouths, turn: 0 } : null;
   }
 
   /* Move the mouth of a character in a still picture. spot = {x, y, w, a}: lip line centre and width as
@@ -262,7 +262,15 @@
     var W = kit.W, H = kit.H, image = picture.image, turn = picture.turn % 3;
     var spot = beat.speaker && (picture.mouths || {})[beat.speaker];
     // A picture with two talking people stays wide, so that both are seen together.
-    var pair = Object.keys(picture.mouths || {}).length > 1;
+    var frames = picture.frames || [], posing = frames.length > 1;
+    if (posing && beat.speaker) {
+      // Two pictures: closed and open mouth, following the voice. More: the poses take turns while talking.
+      var open = openness(kit, beat, inBeat);
+      if (frames.length === 2) image = frames[open > 0.28 ? 1 : 0];
+      else if (open > 0 || inBeat < beat.duration - 0.5) image = frames[Math.floor(inBeat / 0.55) % frames.length];
+      else image = frames[0];
+    }
+    var pair = posing || Object.keys(picture.mouths || {}).length > 1;
     if (pair) turn = 0;
     var zoom = (spot ? [1, 1.7, 1.3] : [1, 1.4, 1.18])[turn] + (pair ? 0.04 : 0.08) * progress;
     var scale = Math.max(W / image.width, H / image.height) * zoom;
@@ -735,8 +743,8 @@
     var focus = W / 2;
     if (beat.speaker && /angry|surprised|sad/.test(beat.expression) && scene.cast.length < 3) {
       var ease = Math.min(1, now.inBeat / 0.35), who = plan.cast.findIndex(function (m) { return m.name === beat.speaker; });
-      zoom += 0.16 * ease;
-      if (scene.cast.length > 1) focus += W * [0.07, -0.07, 0][Math.max(0, who) % 3] * ease;
+      zoom += 0.09 * ease;
+      if (scene.cast.length > 1) focus += W * [0.025, -0.025, 0][Math.max(0, who) % 3] * ease;
     }
     ctx.save();
     ctx.translate(W / 2, H * 0.7); ctx.scale(zoom, zoom); ctx.translate(-focus, -H * 0.7);
@@ -747,7 +755,7 @@
     } else ctx.drawImage(kit.backgrounds[scene.background], 0, 0, W, H);
 
     var number = function (name) { return Math.max(0, plan.cast.findIndex(function (m) { return m.name === name; })); };
-    var spots = scene.cast.map(function (n) { return W * (plan.cast.length === 1 ? 0.42 : [0.7, 0.3, 0.5][number(n) % 3]); });
+    var spots = scene.cast.map(function (n) { return W * (plan.cast.length === 1 ? 0.42 : [0.68, 0.32, 0.5][number(n) % 3]); });
     var door = { x: W * 0.74, y: H * 0.645, scale: 0.5 };
     var list = scene.cast.map(function (name, i) {
       var st = stage[name], type = kit.people[name].type, x = spots[i], y = floor, scale = 1, walk = null, view = null;
@@ -802,6 +810,28 @@
       }
       if (beat.action === 'waving' && beat.subjects[0] === who.name) armR = { upper: 2.3, fore: 2.8 + Math.sin(clock * 9) * 0.5 };
       var mood = beat.subjects.indexOf(who.name) >= 0 ? beat.expression : 'happy';
+      // Body language while people talk: chosen from the feeling, no work for the user.
+      if (beat.speaker && who.walk == null && !st.sit && !st.task) {
+        var pose = null, beatNo = index % 3, move = Math.sin(clock * 4.2) * 0.12;
+        var near = function (a, b) { pose = toward > 0 ? { l: b, r: a } : { l: a, r: b }; }; // a: the arm nearer the other person
+        var hip = { upper: 0.8, fore: -0.85 }, rest = { upper: idle, fore: idle * 0.6 };
+        if (talking) {
+          if (beat.expression === 'angry') near({ upper: 1.15 + move, fore: 1.5 + move }, hip);                 // pointing, hand on hip
+          else if (beat.expression === 'surprised') pose = { l: { upper: 0.75 + move, fore: 3.6 }, r: { upper: 0.75 - move, fore: 3.6 } }; // hands by the face
+          else if (beat.expression === 'sad') pose = { l: { upper: 0.45, fore: -1.8 + move }, r: { upper: 0.45, fore: -1.8 - move } };    // hands to the chest
+          else if (beatNo === 0) near({ upper: 0.6 + move, fore: 1.6 + move * 2 }, rest);                        // explaining
+          else if (beatNo === 1) pose = { l: { upper: 0.45 + move, fore: 1.5 }, r: { upper: 0.45 - move, fore: 1.5 } }; // open palms
+          else near({ upper: 0.45, fore: -1.9 + move }, hip);                                                    // hand on chest
+        } else {
+          var speakerStrong = /angry/.test(beat.expression);
+          if (speakerStrong) { pose = { l: { upper: 0.85, fore: 2.5 }, r: { upper: 0.85, fore: 2.5 } }; mood = 'surprised'; } // holding both hands up
+          else if (beat.expression === 'surprised') { near(rest, { upper: 0.5, fore: -2.6 }); mood = 'surprised'; }           // hand near the chin
+        }
+        if (pose) {
+          var ease = Math.min(1, now.inBeat / 0.3), mix = function (from, to) { return { upper: from.upper + (to.upper - from.upper) * ease, fore: from.fore + (to.fore - from.fore) * ease }; };
+          armL = mix(rest, pose.l); armR = mix(rest, pose.r);
+        }
+      }
       ctx.save(); ctx.translate(who.x, who.y); ctx.scale(size * who.scale / 1000, size * who.scale / 1000);
       var hand = person(ctx, {
         woman: who.type === 'girl', colors: CLOTHES[who.i % 2][who.type === 'girl' ? 'woman' : 'man'], view: view, sit: st.sit && who.walk == null, walk: who.walk,
@@ -851,10 +881,12 @@
     tx = Math.min(W - W / 2 / zoom, Math.max(W / 2 / zoom, tx));
     ty = Math.min(H - H * 0.45 / zoom, Math.max(H * 0.55 / zoom, ty));
 
-    var picture = kit.village || kit.puppet ? true : pictureFor(plan, kit, beat);
-    if (kit.village) villageFrame(ctx, plan, kit, t, now);
-    else if (kit.puppet) puppet(ctx, plan, kit, t, now);
-    else if (picture) still(ctx, kit, picture, Math.min(1, now.inBeat / beat.duration), beat, now.inBeat);
+    // The user's own pictures come first, then the chosen style.
+    var own = kit.puppet ? null : pictureFor(plan, kit, beat);
+    var picture = kit.puppet || own || kit.village;
+    if (kit.puppet) puppet(ctx, plan, kit, t, now);
+    else if (own) still(ctx, kit, own, Math.min(1, now.inBeat / beat.duration), beat, now.inBeat);
+    else if (kit.village) villageFrame(ctx, plan, kit, t, now);
     else {
     ctx.save();
     ctx.translate(W / 2, H * 0.55); ctx.scale(zoom, zoom); ctx.translate(-tx, -ty);

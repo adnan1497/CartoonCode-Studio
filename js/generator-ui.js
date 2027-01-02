@@ -15,6 +15,7 @@
 
   var STORIES = [
     ['village', '🏡 গ্রামের সংসার (হাঁটা, রান্না, বাজার)', VILLAGE],
+    ['nonod', '👭 ভাবি ও ননদ (ঝগড়া)', 'শিরোনাম: ভাঙা কলস\nচরিত্র: ভাবি = স্ত্রী, ননদ = মেয়ে\nদৃশ্য: গ্রাম\nভাবি (রাগ): আমার নতুন কলসটা কে ভাঙল?\nননদ (অবাক): আমি তো কিছুই জানি না ভাবি!\nভাবি (রাগ): ঘরে তুমি ছাড়া আর কে ছিল?\nননদ (দুঃখ): আমি তো পুকুরে গিয়েছিলাম।\nভাবি: তাহলে ভাঙল কে?\nননদ: ওই দেখো, বিড়ালটা পালাচ্ছে!\nভাবি (অবাক): হায় হায়, আমি তোমাকেই বকলাম!\nননদ (খুশি): এবার তাহলে পিঠা খাওয়াও।'],
     ['park', 'পার্কে খেলা (বাংলা)', SAMPLE],
     ['school', 'স্কুলের প্রথম দিন (বাংলা)', 'চরিত্র: তানি = মেয়ে, সামি = ছেলে\nদৃশ্য: বাড়ি\nতানি (খুশি): আজ আমার স্কুলের প্রথম দিন!\nদৃশ্য: রাস্তা\nতানি হেঁটে যায়।\nদৃশ্য: স্কুল\nসামি: হ্যালো, আমার নাম সামি।\nতানি: আমি তানি। চলো বন্ধু হই!\nসামি খুশিতে লাফ দেয়।\nদৃশ্য: ক্লাসরুম\nতানি: স্কুল আমার খুব ভালো লেগেছে।'],
     ['friends', 'বিড়াল আর কুকুর (বাংলা)', 'চরিত্র: মিনি = বিড়াল, টমি = কুকুর\nদৃশ্য: বন\nমিনি (দুঃখ): আমি পথ হারিয়ে ফেলেছি।\nটমি দৌড়ে আসে।\nটমি: ভয় পেও না, আমি আছি।\nদৃশ্য: গ্রাম\nমিনি (অবাক): ওই তো আমার বাড়ি!\nমিনি খুশিতে লাফ দেয়।\nমিনি: ধন্যবাদ, বন্ধু!'],
@@ -413,6 +414,82 @@
       return box;
     }
 
+    /* Cut one long recording into lines wherever there is a pause. */
+    function pieces(buffer) {
+      var data = buffer.getChannelData(0), size = Math.round(buffer.sampleRate * 0.02), loud = [], peak = 0;
+      for (var at = 0; at < data.length; at += size) {
+        var sum = 0, end = Math.min(data.length, at + size);
+        for (var i = at; i < end; i++) sum += data[i] * data[i];
+        var v = Math.sqrt(sum / (end - at)); loud.push(v); peak = Math.max(peak, v);
+      }
+      var limit = Math.max(0.01, peak * 0.08), found = [], start = -1, quiet = 0;
+      for (var n = 0; n <= loud.length; n++) {
+        if (n < loud.length && loud[n] > limit) { if (start < 0) start = n; quiet = 0; }
+        else if (start >= 0 && (++quiet >= 35 || n >= loud.length)) { // 0.7 seconds of quiet ends a line
+          var last = n - quiet + 1;
+          if (last - start >= 12) found.push([Math.max(0, start - 5) * size, Math.min(data.length, (last + 8) * size)]);
+          start = -1; quiet = 0;
+        }
+      }
+      return found.map(function (p) { return { samples: data.slice(p[0], p[1]), rate: buffer.sampleRate }; });
+    }
+
+    function wav(piece) {
+      var n = piece.samples.length, view = new DataView(new ArrayBuffer(44 + n * 2));
+      var text = function (at, s) { for (var i = 0; i < s.length; i++) view.setUint8(at + i, s.charCodeAt(i)); };
+      text(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, piece.rate, true); view.setUint32(28, piece.rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, n * 2, true);
+      for (var i = 0; i < n; i++) view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, piece.samples[i])) * 32767, true);
+      return new Blob([view.buffer], { type: 'audio/wav' });
+    }
+
+    /* Share one recording between the speaking lines, and give each the right kind of voice. */
+    async function shareVoice(blob, plan, have, mine) {
+      var audio = new (root.AudioContext || root.webkitAudioContext)(), found;
+      try { found = pieces(await audio.decodeAudioData(await blob.arrayBuffer())); } finally { audio.close(); }
+      var talking = plan.beats.filter(function (b) { return b.speaker; });
+      if (found.length !== talking.length) {
+        toast('রেকর্ডে ' + found.length + 'টা লাইন পেলাম, দরকার ' + talking.length + 'টা। প্রতি লাইনের পরে ১ সেকেন্ড থেমে আবার দিন।');
+        return;
+      }
+      for (var i = 0; i < talking.length; i++) {
+        var b = talking[i], member = plan.cast.find(function (m) { return m.name === b.speaker; });
+        var kind = member && member.type, voice = kind === 'girl' && mine === 'man' ? 'girl' : kind === 'boy' && mine === 'woman' ? 'boy' : kind === 'cat' || kind === 'dog' ? 'child' : 'normal';
+        var piece = wav(found[i]), rate = VOICES[voice][1];
+        await storage.put('audio', { id: have[b.key] ? have[b.key].id : newId('audio'), kind: 'voice', projectId: state.projectId, storyId: state.id, key: b.key, blob: piece, seconds: found[i].samples.length / found[i].rate / rate, voice: voice, createdAt: Date.now() });
+      }
+      toast(talking.length + 'টা লাইনে কণ্ঠ বসে গেছে।');
+      showLines();
+    }
+
+    function allVoices(plan, have) {
+      var count = plan.beats.filter(function (b) { return b.speaker; }).length;
+      var mine = el('select', { id: 'my-voice' }, el('option', { value: 'man' }, 'আমি পুরুষ'), el('option', { value: 'woman' }, 'আমি মহিলা'));
+      var recording = null;
+      var start = btn('🎙️ সব লাইন একবারে রেকর্ড', 'primary', async function () {
+        if (recording) { recording.stop(); return; }
+        try {
+          stopRecording();
+          var stream = await navigator.mediaDevices.getUserMedia({ audio: true }), chunks = [];
+          recording = new MediaRecorder(stream);
+          recording.ondataavailable = function (e) { chunks.push(e.data); };
+          recording.onstop = async function () {
+            stream.getTracks().forEach(function (t) { t.stop(); });
+            var type = recording.mimeType; recording = null; start.textContent = '🎙️ সব লাইন একবারে রেকর্ড';
+            try { await shareVoice(new Blob(chunks, { type: type }), plan, have, mine.value); } catch (err) { fail(err); }
+          };
+          recording.start(); start.textContent = '■ শেষ, ভাগ করুন';
+        } catch (err) { toast('মাইক্রোফোন চালু করা গেল না।'); }
+      });
+      var input = el('input', { type: 'file', accept: 'audio/*', hidden: '', id: 'all-voice-file' });
+      input.addEventListener('change', async function () { if (input.files[0]) try { await shareVoice(input.files[0], plan, have, mine.value); } catch (err) { fail(err); } });
+      return el('div', { class: 'card pad' }, el('h3', {}, '🎙️ সব কণ্ঠ একবারে'),
+        el('p', { class: 'muted' }, count + 'টা কথা আছে। রেকর্ড চেপে পরপর পড়ুন, প্রতিটার পরে ১ সেকেন্ড থামুন। ছেলে বা মেয়ের কণ্ঠ অ্যাপ নিজেই বানাবে।'),
+        el('ol', {}, ...plan.beats.filter(function (b) { return b.speaker; }).map(function (b) { return el('li', {}, b.speaker + ': ' + b.text); })),
+        el('label', { for: 'my-voice' }, 'রেকর্ড করছেন কে'), mine,
+        el('div', { class: 'actions start' }, start, btn('অডিও ফাইল দিন', '', function () { input.click(); }), input));
+    }
+
     async function showLines() {
       try {
         await saveStory();
@@ -433,6 +510,7 @@
           lines.append(el('div', { class: 'cast' }, el('label', { for: 'cast-' + i }, member.name), pick));
         });
         lines.append(el('h3', {}, 'কণ্ঠ ও ছবি'), el('p', { class: 'muted' }, 'লাইনটি রেকর্ড করুন, তারপর মেয়ে বা ছেলের কণ্ঠ বেছে নিন। চাইলে 🖼️ ছবি দিন: সেই ছবি পরের ছবি না আসা পর্যন্ত থাকবে।'));
+        lines.append(allVoices(plan, have));
         lines.append(puppetSection(plan, await puppets()));
         var shown = plan.beats.map(function (b) { return shots[b.key]; }).find(Boolean);
         plan.beats.forEach(function (b) {
@@ -459,18 +537,20 @@
             tools.append(btn('মুছুন', 'danger-text', async function () { try { await storage.remove('audio', clip.id); showLines(); } catch (err) { fail(err); } }));
           }
           var shot = shots[b.key];
-          var photo = el('input', { type: 'file', accept: 'image/*', hidden: '', class: 'photo' });
+          var photo = el('input', { type: 'file', accept: 'image/*', multiple: '', hidden: '', class: 'photo' });
           photo.addEventListener('change', async function () {
             if (!photo.files[0]) return;
             try {
-              var blob = await shrink(photo.files[0]);
-              await storage.put('animations', { id: shot ? shot.id : newId('picture'), kind: 'picture', projectId: state.projectId, storyId: state.id, key: b.key, blob: blob, createdAt: Date.now() });
+              var blobs = [];
+              for (var f = 0; f < Math.min(8, photo.files.length); f++) blobs.push(await shrink(photo.files[f]));
+              await storage.put('animations', { id: shot ? shot.id : newId('picture'), kind: 'picture', projectId: state.projectId, storyId: state.id, key: b.key, blob: blobs[0], more: blobs.slice(1), createdAt: Date.now() });
               showLines();
             } catch (err) { fail(err); }
           });
           tools.append(btn('🖼️ ছবি', '', function () { photo.click(); }, 'ছবি: ' + b.text), photo);
           if (shot) {
             row.append(el('img', { src: url(shot.blob), alt: 'এই লাইনের ছবি', style: 'max-width:100%;max-height:160px' }));
+            if ((shot.more || []).length) row.append(el('p', { class: 'muted' }, (shot.more.length + 1) + 'টা ভঙ্গি-ছবি: কথা বলার সময় পালা করে আসবে।'));
             tools.append(btn('ছবি মুছুন', 'danger-text', async function () { try { await storage.remove('animations', shot.id); showLines(); } catch (err) { fail(err); } }));
           }
           if (used && b.speaker) {
@@ -505,7 +585,11 @@
       plan.cast.forEach(function (m) { var c = lookCharacter((state.cast || {})[m.name], saved); if (c) people[m.name] = c; });
       var kit = await video.prepare(plan, Object.assign({}, state, { people: people }));
       var shots = await pictures(), loaded = {};
-      for (var at in shots) loaded[at] = { image: await createImageBitmap(shots[at].blob), mouths: shots[at].mouths };
+      for (var at in shots) {
+          var frames = [], list = [shots[at].blob].concat(shots[at].more || []);
+          for (var q = 0; q < list.length; q++) frames.push(await createImageBitmap(list[q]));
+          loaded[at] = { image: frames[0], frames: frames, mouths: shots[at].mouths };
+        }
       kit.pictures = loaded;
       kit.levels = loudness;
       var set = await puppets(), chars = [];
@@ -655,7 +739,7 @@
       pick.addEventListener('change', function () {
         var found = STORIES.find(function (s) { return s[0] === pick.value; });
         if (!found) return;
-        state = Object.assign(fresh(), { ratio: state.ratio, style: pick.value === 'village' ? 'village' : state.style === 'village' ? '2d' : state.style, seconds: 30, format: state.format, effects: state.effects, music: state.music, subtitles: state.subtitles, animals: state.animals, text: found[2] });
+        state = Object.assign(fresh(), { ratio: state.ratio, style: pick.value === 'village' || pick.value === 'nonod' ? 'village' : state.style === 'village' ? '2d' : state.style, seconds: 30, format: state.format, effects: state.effects, music: state.music, subtitles: state.subtitles, animals: state.animals, text: found[2] });
         UI.render();
       });
       return el('div', {}, el('label', { for: 'ready-story' }, 'তৈরি গল্প'), pick);
